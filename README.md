@@ -54,7 +54,7 @@ spid3r magic serve             # → http://127.0.0.1:8000  (health probe: /heal
 
 Your first app fits in a tweet:
 
-```spid3r
+```php
 import "framework/Web";
 
 let app = web();
@@ -83,7 +83,7 @@ Every snippet below is a real, runnable pattern — the whole tour is ~5 minutes
 
 RESTful verbs, typed path parameters, groups, and middleware chains:
 
-```spid3r
+```php
 app.get("/users/:id", fn(req) {
     return send_json({"id": req.int("id")});
 });
@@ -105,7 +105,7 @@ app.group({"prefix": "/admin", "middleware": ["auth"]}, fn(admin) {
 
 Define a model in **one line**. Schema, migrations, and queries stay fluent:
 
-```spid3r
+```php
 // One line. Fillable = mass-assignment safe by design.
 let Task = model("tasks", {
     "fillable": ["title", "done", "priority"],
@@ -135,7 +135,7 @@ Post.where("published", "=", true).cache(60).with("author").get();
 
 Declarative rules that fail loudly with per-field errors — never silently:
 
-```spid3r
+```php
 let data = req.validate_or_fail({
     "title":    "required|min:3|max:200",
     "priority": "nullable|integer|between:1,9"
@@ -146,7 +146,7 @@ let data = req.validate_or_fail({
 
 Cookie sessions with automatic CSRF tokens, or stateless JWT — both in a few lines:
 
-```spid3r
+```php
 // Session login: Argon2id verification, transparent hash upgrades,
 // a 192-bit CSPRNG session token and per-session CSRF token — all automatic.
 app.post("/login", fn(req) {
@@ -169,7 +169,7 @@ app.post("/posts", fn(req) { /* ... */ })
 
 Pre-compiled onion layers — request in, response out, zero overhead per hop:
 
-```spid3r
+```php
 // Built-in: request_id, etag, timing, throttle, auth, csrf, static …
 app.get("/api/tasks", fn(req) { /* ... */ })
     .middleware(["request_id", "etag", "timing", "throttle:10,60"]);
@@ -183,7 +183,7 @@ app.get("/api/tasks", fn(req) { /* ... */ })
 Compiled AST templates: single-pass, XSS-escaped by default, ~50k renders/sec:
 
 ```html
-{{-- resources/views/tasks.bd.html --}}
+<!-- resources/views/tasks.bd.html -->
 <h1>{{ title }}</h1>                <!-- auto-escaped, always -->
 
 @if user.role == "admin"
@@ -200,7 +200,7 @@ Compiled AST templates: single-pass, XSS-escaped by default, ~50k renders/sec:
 </form>
 ```
 
-```spid3r
+```php
 views().share("app_title", "Spid3rWeb");           // globals for every view
 let html = views().render("tasks", {"tasks": page.items});
 return send_html(html);
@@ -210,7 +210,7 @@ return send_html(html);
 
 Versioned APIs, resource transformers, and automatic OpenAPI 3.1 documentation:
 
-```spid3r
+```php
 import "framework/Api";
 
 let app = api_app();
@@ -236,7 +236,7 @@ app.listen(8000);
 
 Start as a monolith. Split when you're ready. **No rewrites** — the same code runs in-process or over HMAC-signed HTTP RPC:
 
-```spid3r
+```php
 import "framework/Microservice";
 
 let svc = service("orders", {
@@ -259,7 +259,7 @@ svc.listen();   // auto-serves /health/live, /health/ready, /metrics
 
 An in-memory `TestClient` with chainable, readable assertions — no network, no flakiness:
 
-```spid3r
+```php
 let client = app.test_client();
 
 client.post_json("/api/tasks", {"title": "Ship Spid3rWeb 2.0", "priority": "5"})
@@ -348,7 +348,7 @@ spid3r magic make:migration <name>      # Timestamped migration (--fn for up/dow
 
 ## 🏗️ Project Structure
 
-```
+```text
 spid3r_web/
 ├── app/                  # Your application code (controllers, models, jobs)
 ├── bootstrap/            # App bootstrapping
