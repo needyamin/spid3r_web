@@ -74,3 +74,13 @@ public fn api_no_content() -> Response {
 public fn api_error(message: string, status: int = 400, errors: any = null, code: string = "") -> Response {
     return make_api_error(message, status, errors, code);
 }
+
+/// Check whether `val` is a `Response` instance (Spid3r v1.5.6 `type_of` safe).
+public fn is_response(val: any) -> bool {
+    return is_response_value(val);
+}
+
+/// Safe map lookup with fallback value.
+public fn map_get(m: any, key: string, default_val: any = null) -> any {
+    return safe_map_get(m, key, default_val);
+}

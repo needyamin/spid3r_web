@@ -95,56 +95,112 @@ public class JwtEngine {
         return signing_input + "." + sig;
     }
 
-    public fn verify(self, token: string, secret: string = "") -> any {
+    /// Verify an HS256 JWT and return structured diagnostics: `{"ok": bool, "reason": string, "claims": map|null}`.
+    /// Enforces `exp` by default (`require_exp = true`) and always checks `nbf` when present.
+    public fn verify_result(
+        self,
+        token: string,
+        secret: string = "",
+        require_exp: bool = true
+    ) -> map {
         let _ = self;
         if token == "" {
-            return null;
+            return {
+                "ok": false, "reason": "malformed", "claims": null
+            };
         }
         let parts = token.split(".");
         if parts.len() != 3 {
-            return null;
+            return {
+                "ok": false, "reason": "malformed", "claims": null
+            };
         }
         let header_b64 = parts[0];
         let payload_b64 = parts[1];
         let provided_sig = parts[2];
         if header_b64 == "" or payload_b64 == "" or provided_sig == "" {
-            return null;
+            return {
+                "ok": false, "reason": "malformed", "claims": null
+            };
         }
 
         let key = resolve_jwt_secret(secret);
         let signing_input = header_b64 + "." + payload_b64;
         let expected_sig = b64url_encode(hmac_sha256(key, signing_input));
         if not secure_compare(provided_sig, expected_sig) {
-            return null;
+            return {
+                "ok": false, "reason": "invalid_signature", "claims": null
+            };
         }
 
         let raw_payload = b64url_decode(payload_b64);
         if raw_payload == "" {
-            return null;
+            return {
+                "ok": false, "reason": "invalid_payload", "claims": null
+            };
         }
         let parsed = json_parse(raw_payload);
         if type_of(parsed) == "result" {
             if parsed.is_err() {
-                return null;
+                return {
+                    "ok": false, "reason": "invalid_payload", "claims": null
+                };
             }
             parsed = parsed.unwrap();
         }
         let claims = parsed;
         if type_of(claims) != "map" {
-            return null;
+            return {
+                "ok": false, "reason": "invalid_payload", "claims": null
+            };
+        }
+
+        let now = unix_time();
+        if claims.has("nbf") and claims["nbf"] != null {
+            try {
+                let nbf_time = int(claims["nbf"]);
+                if now < nbf_time {
+                    return {
+                        "ok": false, "reason": "not_yet_valid", "claims": null
+                    };
+                }
+            } catch (_e_nbf) {
+                return {
+                    "ok": false, "reason": "invalid_payload", "claims": null
+                };
+            }
         }
 
         if claims.has("exp") and claims["exp"] != null {
             try {
                 let exp_time = int(claims["exp"]);
-                if unix_time() > exp_time {
-                    return null;
+                if now > exp_time {
+                    return {
+                        "ok": false, "reason": "expired", "claims": null
+                    };
                 }
-            } catch (_e) {
-                return null;
+            } catch (_e_exp) {
+                return {
+                    "ok": false, "reason": "invalid_payload", "claims": null
+                };
             }
+        } elif require_exp {
+            return {
+                "ok": false, "reason": "missing_exp", "claims": null
+            };
         }
-        return claims;
+
+        return {
+            "ok": true, "reason": "ok", "claims": claims
+        };
+    }
+
+    public fn verify(self, token: string, secret: string = "", require_exp: bool = true) -> any {
+        let res = self.verify_result(token, secret, require_exp);
+        if res["ok"] == true {
+            return res["claims"];
+        }
+        return null;
     }
 
     public fn decode_unverified(self, token: string) -> any {

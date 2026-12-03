@@ -434,3 +434,20 @@ public fn make_api_error(
     }
     return json(payload, status);
 }
+
+/// Safe Spid3r v1.5.6 Response instance check (`type_of` returns `"Response"` or `"instance"`).
+public fn is_response_value(val: any) -> bool {
+    if val == null {
+        return false;
+    }
+    let t = type_of(val);
+    return t == "Response" or t == "instance";
+}
+
+/// Safe map lookup returning `default_val` when `m` is not a map or `key` is absent.
+public fn safe_map_get(m: any, key: string, default_val: any = null) -> any {
+    if m != null and type_of(m) == "map" and m.has(key) {
+        return m[key];
+    }
+    return default_val;
+}

@@ -393,6 +393,12 @@ public class TestRunner {
                     passed = passed + 1;
                 } else {
                     println("[FAILED]: {suite} (exit code {exit_code})");
+                    let combined = string(out["stdout"]) + " " + string(out["stderr"]);
+                    if combined.lower().contains("sqlite3") and combined.lower().contains("cannot load") {
+                        println(
+                            "  [Hint] SQLite shared library not found. Set SPID3R_SQLITE_PATH or paths.sqlite_path in spid3r.ini (see README.md)."
+                        );
+                    }
                 }
             } else {
                 let err = res.unwrap_err();

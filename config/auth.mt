@@ -61,4 +61,10 @@ public let config_auth = {
         "reset_expire": 3_600,  // seconds a reset token stays valid
         "reset_throttle": 60  // min seconds between reset requests
     }
+    ,
+    "throttle": {
+        "enabled": true,
+        "max_attempts": 5,
+        "decay_seconds": 300
+    }
 };

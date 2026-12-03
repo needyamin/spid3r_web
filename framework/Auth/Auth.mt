@@ -5,6 +5,8 @@ import "framework/Database/DB";
 import "framework/Auth/Hash";
 import "framework/Auth/Jwt";
 import "framework/Foundation/Config";
+import "framework/Cache/Cache";
+import "framework/Log/Log";
 
 /// Request-scoped authentication and CSRF manager supporting DB sessions and stateless Bearer JWTs.
 public class AuthManager {
@@ -21,8 +23,41 @@ public class AuthManager {
         self.csrf_token = "";
     }
 
+    private fn record_login_failure(self, clean: string, reason: string, decay: int) {
+        let _ = self;
+        let tkey = "auth:fail:" + clean;
+        try {
+            let cur = int(Cache.get(tkey, 0));
+            Cache.put(tkey, cur + 1, decay);
+        } catch (_ce) {
+        }
+        try {
+            Log.warn("[auth] failed login attempt", {
+                "account": clean, "reason": reason
+            });
+        } catch (_le) {
+        }
+    }
+
     public fn attempt(self, email: string, password: string) -> bool {
         let clean = string(email).trim().lower();
+        let throttle_on = Config.get("auth.throttle.enabled", true) == true;
+        let max_attempts = int(Config.get("auth.throttle.max_attempts", 5));
+        let decay = int(Config.get("auth.throttle.decay_seconds", 300));
+        let tkey = "auth:fail:" + clean;
+        if throttle_on and max_attempts > 0 {
+            let fails = int(Cache.get(tkey, 0));
+            if fails >= max_attempts {
+                try {
+                    Log.warn("[auth] login throttled", {
+                        "account": clean, "attempts": fails
+                    });
+                } catch (_le0) {
+                }
+                return false;
+            }
+        }
+
         let table = string(Config.get("auth.guards.session.table", "users"));
         let username_col = string(Config.get("auth.guards.session.username_column", "email"));
         let password_col = string(
@@ -30,13 +65,24 @@ public class AuthManager {
         );
         let users = DB.table(table).where(username_col, "=", clean).limit(1).get();
         if users.len() == 0 {
+            self.record_login_failure(clean, "unknown_account", decay);
             return false;
         }
 
         let user = users[0];
+        if not user.has(password_col) or user[password_col] == null {
+            self.record_login_failure(clean, "missing_password_hash", decay);
+            return false;
+        }
         let hash_val = string(user[password_col]);
 
         if Hash.check(password, hash_val) {
+            if throttle_on {
+                try {
+                    Cache.forget(tkey);
+                } catch (_ce2) {
+                }
+            }
             if Hash.needs_rehash(hash_val) {
                 try {
                     let upgraded = Hash.make(password);
@@ -49,6 +95,7 @@ public class AuthManager {
             self.login(user);
             return true;
         }
+        self.record_login_failure(clean, "invalid_password", decay);
         return false;
     }
 
@@ -57,7 +104,7 @@ public class AuthManager {
         let safe = {
         };
         for (k, v) in row {
-            if k != "password" and k != "session_payload" {
+            if k != "password" and k != "session_payload" and k != "session_last_activity" {
                 safe[k] = v;
             }
         }
@@ -119,10 +166,11 @@ public class AuthManager {
         try {
             // Server-side session TTL: session.lifetime seconds of inactivity
             // expires a session (config/session.mt).
-            let cutoff = unix_time() - self.session_lifetime();
+            let now = unix_time();
+            let cutoff = now - self.session_lifetime();
             let tbl = self.sessions_table();
             let rows = DB.select(
-                "SELECT u.*, s.payload AS session_payload FROM users u JOIN {tbl} s ON u.id = s.user_id WHERE s.token = ? AND s.last_activity >= ?",
+                "SELECT u.*, s.payload AS session_payload, s.last_activity AS session_last_activity FROM users u JOIN {tbl} s ON u.id = s.user_id WHERE s.token = ? AND s.last_activity >= ?",
                 [token,
                 cutoff]
             );
@@ -132,20 +180,27 @@ public class AuthManager {
                 if user_row.has("session_payload") and user_row["session_payload"] != null {
                     session_payload = string(user_row["session_payload"]);
                 }
+                let last_act = 0;
+                if user_row.has("session_last_activity") and user_row["session_last_activity"] != null {
+                    last_act = int(user_row["session_last_activity"]);
+                }
                 // Never expose the password hash through auth state.
                 self.current_user = self.sanitize_user(user_row);
                 self.current_token = token;
                 if session_payload != "" {
                     self.csrf_token = session_payload;
                 }
-                // Sliding expiration: touch last_activity on use
-                try {
-                    DB.statement(
-                        "UPDATE {tbl} SET last_activity = ? WHERE token = ?",
-                        [unix_time(),
-                        token]
-                    );
-                } catch (_e2) {
+                // Sliding expiration: throttle DB writes to touch_interval seconds (default 60s)
+                let touch_interval = int(Config.get("session.touch_interval", 60));
+                if touch_interval <= 0 or (now - last_act) >= touch_interval {
+                    try {
+                        DB.statement(
+                            "UPDATE {tbl} SET last_activity = ? WHERE token = ?",
+                            [now,
+                            token]
+                        );
+                    } catch (_e2) {
+                    }
                 }
                 return true;
             }

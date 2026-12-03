@@ -134,22 +134,25 @@ public class CacheManager {
         return not self.has(key);
     }
 
-    public fn increment(self, key: string, by: int = 1) -> int {
+    public fn increment(self, key: string, by: int = 1, ttl_seconds: int = 0) -> int {
         let s = self.store();
         if s.driver_name() == "memory" {
-            return s.increment(key, by);
+            return s.increment(key, by, ttl_seconds);
         }
         let current = s.get(key, 0);
         let next = int(current) + by;
-        // Preserve the entry's remaining TTL. put(..., 0) would freeze the
-        // entry forever — e.g. throttle windows seeded by Cache.add() never
-        // expired, permanently locking clients out after max_attempts.
-        s.put(key, next, s.seconds_left(key));
+        let left = s.seconds_left(key);
+        let ttl = if left > 0 {
+            left
+        } else {
+            ttl_seconds
+        };
+        s.put(key, next, ttl);
         return next;
     }
 
-    public fn decrement(self, key: string, by: int = 1) -> int {
-        return self.increment(key, 0 - by);
+    public fn decrement(self, key: string, by: int = 1, ttl_seconds: int = 0) -> int {
+        return self.increment(key, 0 - by, ttl_seconds);
     }
 
     public fn gc(self, name: string = "") -> int {

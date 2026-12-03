@@ -11,6 +11,23 @@ import "framework/Foundation/Config";
 import "framework/Http/CookieJar";
 import "framework/Http/Response";
 
+/// Resolve the configured cookie name for the cache-backed SessionStore.
+public fn resolve_session_store_cookie() -> string {
+    let env_key = string(Config.get("session.store_cookie_env", "SPID3R_SID_COOKIE")).trim();
+    if env_key != "" {
+        let ev = env(env_key).unwrap_or("").trim();
+        if ev != "" {
+            return ev;
+        }
+    }
+    let cfg = string(Config.get("session.store_cookie", "spid3r_sid")).trim();
+    return if cfg != "" {
+        cfg
+    } else {
+        "spid3r_sid"
+    };
+}
+
 /// General-purpose key-value session and one-time flash store backed by Cache and HttpOnly cookies.
 public class SessionStore {
     public let id;
@@ -38,6 +55,18 @@ public class SessionStore {
             self.id = "sid_" + hex_encode(random_bytes(16).unwrap());
             self.new_cookie = true;
         }
+    }
+
+    /// Mint a fresh CSPRNG session ID (session fixation defense after privilege/auth transitions).
+    public fn regenerate(self, destroy_old: bool = true) -> SessionStore {
+        let old_id = self.id;
+        if destroy_old and old_id != "" {
+            Cache.forget("session:" + old_id);
+        }
+        self.id = "sid_" + hex_encode(random_bytes(16).unwrap());
+        self.new_cookie = true;
+        self.dirty = true;
+        return self;
     }
 
     public fn is_dirty(self) -> bool {
@@ -136,7 +165,7 @@ public class SessionStore {
         if self.new_cookie and type_of(http_map) == "map" and http_map.has("headers") {
             let ttl = int(Config.get("session.lifetime", 86_400));
             let cookie_str = format_cookie_header(
-                "spid3r_sid",
+                resolve_session_store_cookie(),
                 self.id,
                 "/",
                 ttl,

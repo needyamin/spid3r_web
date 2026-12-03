@@ -55,5 +55,5 @@ public fn csrf_valid(req: any) -> bool {
         return true;
     }
     let provided = req.input("_csrf", "");
-    return string(provided) == expected;
+    return secure_compare(string(provided), expected);
 }

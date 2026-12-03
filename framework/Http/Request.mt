@@ -254,12 +254,7 @@ public class Request {
     }
 
     public fn request_id(self) -> string {
-        let rid = self.header("x-request-id", "");
-        return if rid != "" {
-            string(rid)
-        } else {
-            string(self.header("x-correlation-id", ""))
-        };
+        return resolve_request_id(self.headers, self.data);
     }
 
     public fn host(self) -> string {
@@ -282,7 +277,7 @@ public class Request {
 
     public fn session(self) -> SessionStore {
         if self.session_store == null {
-            let sid = self.cookie("spid3r_sid", "");
+            let sid = self.cookie(resolve_session_store_cookie(), "");
             self.session_store = new SessionStore(string(sid));
         }
         return self.session_store;
@@ -295,7 +290,8 @@ public class Request {
 
     public fn wants_json(self) -> bool {
         let accept = string(self.header("accept", "")).lower();
-        return self.path.starts_with("/api/") or accept.contains("application/json") or self.is_json();
+        let api_pfx = string(Config.get("http.api_prefix", "/api/"));
+        return (api_pfx != "" and self.path.starts_with(api_pfx)) or accept.contains("application/json") or self.is_json();
     }
 
     public fn cookie(self, name: string, default_val: any = null) -> any {

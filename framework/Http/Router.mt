@@ -111,24 +111,7 @@ public class Router {
     }
 
     fn new () {
-        self.routes_list = [];
-        self.static_flat = {
-        };
-        self.dynamic_by_len = {
-        };
-        self.wildcard_routes = {
-        };
-        self.named_routes = {
-        };
-        self.group_prefix = "";
-        self.group_name_prefix = "";
-        self.group_middleware = [];
-        self.group_meta = {
-        };
-        self.param_binders = {
-        };
-        self.has_binders = false;
-        self.fallback_handler = null;
+        self.clear();
     }
 
     public fn clear(self) -> Router {
@@ -232,6 +215,8 @@ public class Router {
             let key = m + " " + full_path;
             if not self.static_flat.has(key) {
                 self.static_flat[key] = entry;
+            } elif env("APP_DEBUG").unwrap_or("").trim().lower() == "true" {
+                println("[Router] Warning: duplicate static route ignored: {key}");
             }
         } elif entry.has_wildcard {
             if not self.wildcard_routes.has(m) {
@@ -455,8 +440,11 @@ public class Router {
             target_path = target_path.slice(0, target_path.len() - 1);
         }
         let found = [];
+        let seen = {
+        };
         for route in self.routes_list {
-            if match_path(route.path, target_path) != null and not found.contains(route.method) {
+            if not seen.has(route.method) and match_path(route.path, target_path) != null {
+                seen[route.method] = true;
                 found.push(route.method);
             }
         }

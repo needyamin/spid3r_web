@@ -27,6 +27,9 @@
 public let config_database = {
     "default": "sqlite",
     "driver_env": "SPID3R_DB_DRIVER",
+    // When true, Model mass assignment requires an explicit non-empty `fillable` allowlist.
+    // When false, sensitive privilege columns (`guarded`) are still blocked by default.
+    "strict_mass_assignment": false,
     "connections": {
         "sqlite": {
             "driver": "sqlite",
@@ -35,7 +38,7 @@ public let config_database = {
             "journal_mode": "WAL",
             "synchronous": "NORMAL",
             "busy_timeout_ms": 5_000,
-            "pool_size": 1
+            "pool_size": 4
         }
         ,
         "postgres": {

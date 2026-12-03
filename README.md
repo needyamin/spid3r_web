@@ -15,7 +15,7 @@ Expressive, elegant syntax. Batteries included. Zero dependencies.
 [![Version](https://img.shields.io/badge/version-2.0.0-6f42c1)](https://github.com/)
 [![Runtime](https://img.shields.io/badge/Spid3r-v1.5.6%2B-3366cc)](https://github.com/)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)](spider.toml)
-[![Tests](https://img.shields.io/badge/tests-30%20suites%20%E2%9C%94-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/tests-32%20suites%20%E2%9C%94-brightgreen)](tests/)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](#license)
 
 **[Quick Start](#-quick-start) · [Feature Tour](#-the-feature-tour) · [Magic CLI](#-the-magic-cli) · [Architecture](#-pay-only-for-what-you-use) · [Docs](#-documentation)**
@@ -43,7 +43,7 @@ One command — install, configure, migrate, serve:
 sh install.sh --serve
 ```
 
-Or step by step (Spid3r `v1.5.6+` required):
+Or step by step (Spid3r `v1.5.6+` required; ensure `sqlite3` is available via OS library path or `SPID3R_SQLITE_PATH` — see [docs/LANGUAGE.md](docs/LANGUAGE.md#8-sqlite-shared-library-setup)):
 
 ```bash
 cp .env.example .env
@@ -364,7 +364,7 @@ spid3r_web/
 ├── resources/views/      # SpiderBD v3 templates (*.bd.html)
 ├── routes/               # Route definitions
 ├── storage/              # Logs, uploads, caches
-├── tests/                # 30 TestClient suites (tests/run_all.mt)
+├── tests/                # 32 TestClient & stress suites (tests/run_all.mt)
 ├── benchmarks/           # Micro-benchmarks + perf gates (bench.mt, RESULTS.md)
 ├── examples/             # Runnable, zero-setup demos
 ├── tools/                # Dev tooling
@@ -377,6 +377,8 @@ spid3r_web/
 
 | Document | What's Inside |
 |---|---|
+| [docs/GUIDE.md](docs/GUIDE.md) | End-to-end developer guide (routing, DB transactions, auth, JWT, views, APIs) |
+| [docs/LANGUAGE.md](docs/LANGUAGE.md) | Spid3r v1.5.6 language quick reference, idioms & SQLite setup |
 | [AGENTS.md](AGENTS.md) | Coding standards, Spid3r language traps & verification gates |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Layered architecture, module map & request lifecycle |
 | [docs/SECURITY.md](docs/SECURITY.md) | Threat model, CSRF, sessions, service HMAC & sandbox |
@@ -393,7 +395,7 @@ spid3r_web/
 Thank you for considering a contribution! The whole engineering constitution — architecture boundaries, language traps, and verification gates — lives in [AGENTS.md](AGENTS.md). Read it first, then:
 
 1. Fork & create your branch
-2. `spid3r magic lint && spid3r magic test` — keep all 30 suites green
+2. `spid3r magic lint && spid3r magic test` — keep all 32 suites green
 3. `spid3r magic bench --gate` — never regress a performance floor
 4. Open your pull request
 

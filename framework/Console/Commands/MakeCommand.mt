@@ -59,7 +59,7 @@ fn make_model(kernel, root: string, name: string, with_mig: bool) -> int {
     let file_path = "{root}app/Models/{name}.mt";
     let lower_n = string(name).lower();
     let table_name = "{lower_n}s";
-    let content = "// {file_path}\nimport \"framework/Database/ModelRepository\";\n\npublic let {name} = define_model(\"{table_name}\", {\n    \"fillable\": [],\n    \"hidden\": [],\n    \"casts\": {}\n});\n\npublic let {name}Model = {name};\n";
+    let content = "// {file_path}\nimport \"framework/Mvc\";\n\npublic let {name} = model(\"{table_name}\", {\n    \"fillable\": [],\n    \"hidden\": [],\n    \"casts\": {}\n});\n\npublic let {name}Model = {name};\n";
     let code = write_scaffold(file_path, content, "Model");
     if code == 0 and with_mig {
         return make_migration(kernel, "create_{table_name}_table");

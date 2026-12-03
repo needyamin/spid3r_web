@@ -89,6 +89,16 @@ public fn send_text(content: string, status: int = 200) -> Response {
     return text(content, status);
 }
 
+/// Check whether `val` is a `Response` instance (Spid3r v1.5.6 `type_of` safe).
+public fn is_response(val: any) -> bool {
+    return is_response_value(val);
+}
+
+/// Safe map lookup with fallback value.
+public fn map_get(m: any, key: string, default_val: any = null) -> any {
+    return safe_map_get(m, key, default_val);
+}
+
 /// Build an HTTP redirect Response to `url` with default status 302.
 public fn redirect_to(url: string, status: int = 302) -> Response {
     return redirect(url, status);

@@ -11,9 +11,13 @@ public let config_session = {
     "table": "sessions",
     // Seconds of inactivity before a session expires server-side
     "lifetime": 86_400,
-    // Browser cookie settings (name overridable via env)
+    // Browser cookie settings (names overridable via env)
     "cookie_env": "SPID3R_SESSION_COOKIE",
     "cookie": "spid3r_session",
+    "store_cookie_env": "SPID3R_SID_COOKIE",
+    "store_cookie": "spid3r_sid",
+    // Minimum seconds between DB last_activity UPDATEs for sliding expiration
+    "touch_interval": 60,
     "path": "/",
     "secure": false,  // true behind HTTPS
     "httponly": true,

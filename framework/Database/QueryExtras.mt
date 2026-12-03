@@ -41,40 +41,67 @@ public fn qb_make_join_spec(
     };
 }
 
+let _qcache_lock = mutex(true);
 let _qcache_store = {
     "external": null,
     "entries": {
     }
+    ,
+    "max_entries": 1024,
+    "seq": 0
 };
 
 public fn qb_set_cache_store(store: any) {
+    let _g = _qcache_lock.lock();
     _qcache_store["external"] = store;
+    _qcache_lock.unlock();
+}
+
+public fn qb_set_cache_max_entries(limit: int) {
+    let _g = _qcache_lock.lock();
+    _qcache_store["max_entries"] = if limit > 0 {
+        limit
+    } else {
+        1024
+    };
+    _qcache_lock.unlock();
+}
+
+public fn qb_cache_size() -> int {
+    let _g = _qcache_lock.lock();
+    let n = _qcache_store["entries"].len();
+    _qcache_lock.unlock();
+    return n;
 }
 
 public fn qb_flush_cache(prefix: string = "") {
+    let _g = _qcache_lock.lock();
     let ext = _qcache_store["external"];
-    if ext != null and prefix == "" {
-        ext.flush();
-    }
     if prefix == "" {
         _qcache_store["entries"] = {
         };
-        return;
-    }
-    let kept = {
-    };
-    let cur = _qcache_store["entries"];
-    for (k, v) in cur {
-        if not string(k).starts_with(prefix) {
-            kept[k] = v;
+    } else {
+        let kept = {
+        };
+        let cur = _qcache_store["entries"];
+        for (k, v) in cur {
+            if not string(k).starts_with(prefix) {
+                kept[k] = v;
+            }
         }
+        _qcache_store["entries"] = kept;
     }
-    _qcache_store["entries"] = kept;
+    _qcache_lock.unlock();
+    if ext != null and prefix == "" {
+        ext.flush();
+    }
 }
 
 public fn qb_cache_get(key: string) -> any {
+    let _g = _qcache_lock.lock();
     let ext = _qcache_store["external"];
     if ext != null {
+        _qcache_lock.unlock();
         return ext.get(key, null);
     }
     let entries = _qcache_store["entries"];
@@ -82,26 +109,71 @@ public fn qb_cache_get(key: string) -> any {
         let item = entries[key];
         let exp = int(item["exp"]);
         if exp == 0 or unix_time() <= exp {
-            return item["val"];
+            let seq = int(_qcache_store["seq"]) + 1;
+            _qcache_store["seq"] = seq;
+            item["touched"] = seq;
+            let val = item["val"];
+            _qcache_lock.unlock();
+            return val;
         }
         entries.remove(key);
     }
+    _qcache_lock.unlock();
     return null;
 }
 
+fn _qcache_evict_locked(entries: map, max_entries: int) {
+    let now = unix_time();
+    let expired = [];
+    for (k, v) in entries {
+        let exp = int(v["exp"]);
+        if exp > 0 and now > exp {
+            expired.push(k);
+        }
+    }
+    for ek in expired {
+        entries.remove(ek);
+    }
+    if entries.len() < max_entries {
+        return;
+    }
+    let victim = "";
+    let oldest_seq = -1;
+    for (k, v) in entries {
+        let ts = int(v["touched"]);
+        if oldest_seq == -1 or ts < oldest_seq {
+            oldest_seq = ts;
+            victim = string(k);
+        }
+    }
+    if victim != "" {
+        entries.remove(victim);
+    }
+}
+
 public fn qb_cache_put(key: string, val: any, ttl_seconds: int) {
+    let _g = _qcache_lock.lock();
     let ext = _qcache_store["external"];
     if ext != null {
+        _qcache_lock.unlock();
         ext.put(key, val, ttl_seconds);
         return;
+    }
+    let entries = _qcache_store["entries"];
+    let max_entries = int(_qcache_store["max_entries"]);
+    if not entries.has(key) and entries.len() >= max_entries {
+        _qcache_evict_locked(entries, max_entries);
     }
     let exp = 0;
     if ttl_seconds > 0 {
         exp = unix_time() + ttl_seconds;
     }
-    _qcache_store["entries"][key] = {
-        "val": val, "exp": exp
+    let seq = int(_qcache_store["seq"]) + 1;
+    _qcache_store["seq"] = seq;
+    entries[key] = {
+        "val": val, "exp": exp, "touched": seq
     };
+    _qcache_lock.unlock();
 }
 
 public fn apply_qb_eager_loads(db_manager: any, eager_loads: list, rows: list) -> list {

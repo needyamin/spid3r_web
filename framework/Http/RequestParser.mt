@@ -364,6 +364,27 @@ public fn resolve_request_host(headers: map, raw: any) -> string {
     return "";
 }
 
+public fn resolve_request_id(headers: map, data: map) -> string {
+    if headers.has("x-request-id") {
+        let rid = string(headers["x-request-id"]).trim();
+        if rid != "" {
+            return rid;
+        }
+    }
+    if headers.has("x-correlation-id") {
+        let cid = string(headers["x-correlation-id"]).trim();
+        if cid != "" {
+            return cid;
+        }
+    }
+    if data.has("_request_id") and string(data["_request_id"]) != "" {
+        return string(data["_request_id"]);
+    }
+    let gen = "req_" + hex_encode(random_bytes(8).unwrap());
+    data["_request_id"] = gen;
+    return gen;
+}
+
 public fn verify_signed_cookie_value(raw_val: string, name: string, default_val: any) -> any {
     let parts = raw_val.split(".");
     if parts.len() < 2 {

@@ -146,23 +146,50 @@ public class ScopeMiddleware {
     }
 }
 
-/// Constant-time API Key middleware (`X-API-Key` header or `api_key` query param).
+/// Constant-time API Key middleware (`X-API-Key` header) supporting per-key scope maps or flat key lists.
 public class ApiKeyMiddleware {
     public let keys;
+    public let key_scopes;
     public let header_name;
 
-    fn new (keys_list: any = null, header_name: string = "x-api-key") {
+    fn new (
+        keys_spec: any = null,
+        header_name: string = "x-api-key",
+        default_scopes: any = null
+    ) {
         self.header_name = string(header_name).lower();
         self.keys = [];
-        if keys_list != null and type_of(keys_list) == "list" {
-            for k in keys_list {
+        self.key_scopes = {
+        };
+        let fallback_scopes = if default_scopes != null and type_of(default_scopes) == "list" {
+            default_scopes
+        } else {
+            ["*"]
+        };
+        if keys_spec != null and type_of(keys_spec) == "map" {
+            for (k, sc) in keys_spec {
                 let s = string(k).trim();
                 if s != "" {
                     self.keys.push(s);
+                    self.key_scopes[s] = if type_of(sc) == "list" {
+                        sc
+                    } else {
+                        [string(sc)]
+                    };
                 }
             }
-        } elif keys_list != null and string(keys_list).trim() != "" {
-            self.keys.push(string(keys_list).trim());
+        } elif keys_spec != null and type_of(keys_spec) == "list" {
+            for k in keys_spec {
+                let s = string(k).trim();
+                if s != "" {
+                    self.keys.push(s);
+                    self.key_scopes[s] = fallback_scopes;
+                }
+            }
+        } elif keys_spec != null and string(keys_spec).trim() != "" {
+            let s = string(keys_spec).trim();
+            self.keys.push(s);
+            self.key_scopes[s] = fallback_scopes;
         } else {
             let env_keys = env("SPID3R_API_KEYS").unwrap_or("").trim();
             if env_keys != "" {
@@ -170,6 +197,7 @@ public class ApiKeyMiddleware {
                     let t = ek.trim();
                     if t != "" {
                         self.keys.push(t);
+                        self.key_scopes[t] = fallback_scopes;
                     }
                 }
             }
@@ -183,21 +211,26 @@ public class ApiKeyMiddleware {
                 "error": "Unauthorized", "message": "Missing API key."
             }, 401);
         }
-        let valid = false;
+        let matched_key = "";
         for k in self.keys {
             if secure_compare(provided, k) {
-                valid = true;
+                matched_key = k;
                 break;
             }
         }
-        if not valid {
+        if matched_key == "" {
             return json({
                 "error": "Unauthorized", "message": "Invalid API key."
             }, 401);
         }
+        let scopes = if self.key_scopes.has(matched_key) {
+            self.key_scopes[matched_key]
+        } else {
+            ["*"]
+        };
         if req.user_data == null {
             req.user_data = {
-                "auth_type": "api_key", "scopes": ["*"]
+                "auth_type": "api_key", "scopes": scopes
             };
         }
         if next != null {

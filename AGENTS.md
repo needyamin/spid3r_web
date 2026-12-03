@@ -23,7 +23,7 @@ Every AI coding agent working in this repository **MUST READ AND OBEY** every ru
 - **Layered entry barrels (`framework/*.mt`):** `5` (`Core.mt`, `Api.mt`, `Mvc.mt`, `Microservice.mt`, `Web.mt`)
 - **Framework subsystems (`framework/*/`):** `16` (`Auth`, `Cache`, `Console`, `Database`, `Events`, `Filesystem`, `Foundation`, `Http`, `Log`, `Mail`, `Microservice`, `Queue`, `Session`, `Testing`, `View`, `WebSocket`)
 - **Configuration namespaces (`config/*.mt`):** `14` (`13` core namespaces loaded by `Config.mt` + `1` opt-in `microservices.mt`)
-- **Automated test suites (`tests/test_*.mt`):** `30` (`25` core/regression suites + `5` v2.0 suites)
+- **Automated test suites (`tests/test_*.mt`):** `32` (`25` core/regression suites + `7` v2.0 suites including concurrency & security audit regressions)
 - **Magic CLI commands (`framework/Console/ConsoleKernel.mt`):** `40` registered commands (`+ help`)
 - **Runnable examples (`examples/*/`):** `2` (`examples/task-api/main.mt`, `examples/microservice-demo/main.mt`)
 
@@ -47,7 +47,7 @@ Violating any of these Spid3r v1.5.6 runtime rules causes subtle compile errors,
    - *Established pattern:* Underlying module exports `make_api_ok(...)` / `abort_http(...)`; barrels import it and export `public fn api_ok(...)` / `public fn abort(...)`.
 2. **`type_of(instance)` Returns Runtime Class Name (Spid3r v1.5.6 `LB-22`):**
    - `type_of(new Response())` returns `"Response"` (the class name), **NOT** `"instance"`.
-   - Checking for a `Response` object: ALWAYS write `t == "Response" or t == "instance"` (compatible with both v1.5.6+ and v1.1.1).
+   - Checking for a `Response` object: ALWAYS write `is_response(val)` (or `t == "Response" or t == "instance"`, compatible with both v1.5.6+ and v1.1.1).
    - Checking for any generic user class instance: exclude primitives (`t != "null" and t != "bool" and t != "int" and t != "float" and t != "string" and t != "list" and t != "map" and t != "function" and t != "bytes"`).
 3. **String Interpolation `{...}` Trap:**
    - Spid3r interpolates `{expr}` inside every double-quoted string literal at compile time.
@@ -57,8 +57,10 @@ Violating any of these Spid3r v1.5.6 runtime rules causes subtle compile errors,
    - `for x in list` iterates over copies in Spid3r.
    - Always use indexed `while i < n` loops for in-place mutations, provider booting (`self.providers[i].boot(...)`), and hot loops.
 5. **Map Safety, Shared Concurrency & LLVM AOT Rules:**
-   - Always guard map reads with `m.has(k)` before `m[k]`.
-   - Guard any shared mutable state across HTTP worker threads (`serve_listener` pool) with Spid3r's native `mutex()`.
+   - Always guard map reads with `m.has(k)` (or `map_get(m, k, default)`) before `m[k]`.
+   - Guard any shared mutable state across HTTP worker threads (`serve_listener` pool) with Spid3r's native `mutex()` (note: `mutex()` is **non-reentrant**; never double-lock on the same thread).
+   - Under concurrent HTTP traffic, always use the scoped 1-arg transaction API `DB.transaction(fn(tx) { tx.table(...).insert(...); })` for isolated pooled connections.
+   - Use `req.session().regenerate()` on auth/privilege transitions, and `Jwt.verify_result()` when callers need explicit failure reasons (`missing_exp`, `expired`, `not_yet_valid`, `invalid_signature`).
    - Avoid `super()` in class hierarchies for LLVM-23 AOT compatibility.
    - Use `let _ = self;` in methods that don't reference `self` (prevents unused-variable lint warnings).
 6. **Zero Circular Imports (Strict Acyclic Module Graph):**

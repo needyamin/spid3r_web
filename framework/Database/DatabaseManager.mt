@@ -81,7 +81,10 @@ public class DatabaseManager {
     public let driver;
     public let conn_config;
     public let tx_depth;
+    public let is_scoped;
     private let tx_lock;
+    private let init_lock;
+    private let mem_lock;
     private let pool;
     private let named_managers;
 
@@ -101,10 +104,34 @@ public class DatabaseManager {
         }
         self.db_handle = null;
         self.tx_depth = 0;
+        self.is_scoped = false;
         self.tx_lock = mutex(true);
+        self.init_lock = mutex(true);
+        self.mem_lock = mutex(true);
         self.pool = null;
         self.named_managers = {
         };
+    }
+
+    private fn make_scoped(self, conn: any) -> DatabaseManager {
+        let tx = new DatabaseManager();
+        tx.driver = self.driver;
+        tx.db_path = self.db_path;
+        tx.conn_config = self.conn_config;
+        tx.db_handle = conn;
+        tx.tx_depth = 1;
+        tx.is_scoped = true;
+        return tx;
+    }
+
+    private fn is_poolable(self) -> bool {
+        if self.is_scoped {
+            return false;
+        }
+        if self.driver == "sqlite" and self.db_path == ":memory:" {
+            return false;
+        }
+        return true;
     }
 
     /// Register a named secondary DatabaseManager (e.g., `"read"`, `"analytics"`).
@@ -170,13 +197,13 @@ public class DatabaseManager {
     }
 
     private fn ensure_pool(self) {
+        if self.pool != null {
+            return self.pool;
+        }
+        let _g = self.init_lock.lock();
         if self.pool == null {
             let mgr = self;
-            let default_sz = if self.driver == "sqlite" {
-                1
-            } else {
-                4
-            };
+            let default_sz = 4;
             let max_sz = int(
                 Config.get("database.connections." + self.driver + ".pool_size", default_sz)
             );
@@ -184,7 +211,9 @@ public class DatabaseManager {
                 return mgr.create_connection();
             }, max_sz);
         }
-        return self.pool;
+        let p = self.pool;
+        self.init_lock.unlock();
+        return p;
     }
 
     public fn pool_stats(self) -> map {
@@ -203,6 +232,15 @@ public class DatabaseManager {
 
     public fn ping(self) -> bool {
         try {
+            if self.is_poolable() and self.tx_depth == 0 {
+                let p = self.ensure_pool();
+                let conn = p.acquire();
+                try {
+                    return conn.ping();
+                } finally {
+                    p.release(conn);
+                }
+            }
             return self.connection().ping();
         } catch (_e) {
             return false;
@@ -212,77 +250,113 @@ public class DatabaseManager {
     // Lazily open the connection for the active driver. Every driver wrapper
     // exposes the same contract, so QueryBuilder/Auth code is driver-agnostic.
     public fn connection(self) -> any {
+        if self.db_handle != null {
+            return self.db_handle;
+        }
+        let _g = self.init_lock.lock();
         if self.db_handle == null {
             self.db_handle = self.create_connection();
         }
-        return self.db_handle;
+        let h = self.db_handle;
+        self.init_lock.unlock();
+        return h;
+    }
+
+    private fn with_active_conn(self, op: any) -> any {
+        if self.is_poolable() and self.tx_depth == 0 {
+            let p = self.ensure_pool();
+            let conn = p.acquire();
+            try {
+                return op(conn);
+            } finally {
+                p.release(conn);
+            }
+        }
+        if not self.is_scoped and self.tx_depth == 0 {
+            let _mg = self.mem_lock.lock();
+            try {
+                return op(self.connection());
+            } finally {
+                self.mem_lock.unlock();
+            }
+        }
+        return op(self.connection());
     }
 
     public fn select(self, sql: string, params: any = null) -> list {
-        if params == null {
-            params = [];
-        }
-        if self.driver != "sqlite" and self.tx_depth == 0 {
-            let p = self.ensure_pool();
-            let conn = p.acquire();
-            try {
-                return conn.query(sql, params);
-            } finally {
-                p.release(conn);
-            }
-        }
-        let conn = self.connection();
-        return conn.query(sql, params);
+        let p = if params == null {
+            []
+        } else {
+            params
+        };
+        return self.with_active_conn(fn(c) {
+            return c.query(sql, p);
+        });
     }
 
     public fn statement(self, sql: string, params: any = null) -> any {
-        if params == null {
-            params = [];
-        }
-        if self.driver != "sqlite" and self.tx_depth == 0 {
-            let p = self.ensure_pool();
-            let conn = p.acquire();
-            try {
-                return conn.statement(sql, params);
-            } finally {
-                p.release(conn);
-            }
-        }
-        let conn = self.connection();
-        return conn.statement(sql, params);
+        let p = if params == null {
+            []
+        } else {
+            params
+        };
+        return self.with_active_conn(fn(c) {
+            return c.statement(sql, p);
+        });
     }
 
     public fn run_query(self, sql: string, params: any = null) -> any {
-        if params == null {
-            params = [];
-        }
-        if self.driver != "sqlite" and self.tx_depth == 0 {
-            let p = self.ensure_pool();
-            let conn = p.acquire();
-            try {
-                return conn.run(sql, params);
-            } finally {
-                p.release(conn);
-            }
-        }
-        let conn = self.connection();
-        return conn.run(sql, params);
+        let p = if params == null {
+            []
+        } else {
+            params
+        };
+        return self.with_active_conn(fn(c) {
+            return c.run(sql, p);
+        });
     }
 
     public fn table(self, table_name: string) -> QueryBuilder {
         return new QueryBuilder(table_name, self);
     }
 
-    // Run callback() inside a transaction. Nested calls execute inline
-    // (they run in the scope of the outer transaction — no savepoints).
-    // On error the transaction is rolled back and the original exception
-    // is re-thrown; a failed ROLLBACK never masks that original error.
-    // Guarded by tx_lock when starting a top-level transaction so concurrent
-    // tasks never interleave BEGIN/COMMIT/ROLLBACK on the shared connection.
-    public fn transaction(self, callback: any) -> any {
-        if self.tx_depth > 0 {
-            return callback();
+    private fn is_arity_err(self, err: any) -> bool {
+        let _ = self;
+        let msg = string(err).lower();
+        return msg.contains("argument") or msg.contains("arity") or msg.contains("parameter");
+    }
+
+    private fn run_scoped_savepoint(self, callback: any) -> any {
+        let sp = "sp_tx_" + string(self.tx_depth);
+        let conn = self.db_handle;
+        self.tx_depth = self.tx_depth + 1;
+        conn.exec("SAVEPOINT " + sp);
+        try {
+            let out = null;
+            try {
+                out = callback(self);
+            } catch (e1) {
+                if self.is_arity_err(e1) {
+                    out = callback();
+                } else {
+                    throw e1;
+                }
+            }
+            conn.exec("RELEASE SAVEPOINT " + sp);
+            self.tx_depth = self.tx_depth - 1;
+            return out;
+        } catch (e) {
+            try {
+                conn.exec("ROLLBACK TO SAVEPOINT " + sp);
+                conn.exec("RELEASE SAVEPOINT " + sp);
+            } catch (_rb) {
+            }
+            self.tx_depth = self.tx_depth - 1;
+            throw e;
         }
+    }
+
+    private fn run_legacy_transaction(self, callback: any) -> any {
         let _g = self.tx_lock.lock();
         self.tx_depth = 1;
         let conn = null;
@@ -309,13 +383,67 @@ public class DatabaseManager {
             try {
                 conn.exec(conn.rollback_sql());
             } catch (_rb_err) {
-                // Rollback failure must not mask the original error.
             }
             conn.set_in_transaction(false);
             self.tx_depth = 0;
             self.tx_lock.unlock();
             throw e;
         }
+    }
+
+    // Run callback inside an isolated transaction.
+    // Preferred (concurrency-safe): `DB.transaction(fn(tx) { tx.table(...).insert(...); })`
+    // checks out a dedicated pooled connection with zero interleaving across workers.
+    // Legacy 0-arg `DB.transaction(fn() { DB.table(...).insert(...); })` remains supported.
+    public fn transaction(self, callback: any) -> any {
+        if self.is_scoped {
+            return self.run_scoped_savepoint(callback);
+        }
+        if self.tx_depth > 0 {
+            return callback();
+        }
+        if self.is_poolable() {
+            let p = self.ensure_pool();
+            let conn = p.acquire();
+            let tx = self.make_scoped(conn);
+            let fallback_legacy = false;
+            let result = null;
+            try {
+                conn.set_in_transaction(true);
+                conn.exec(conn.begin_sql());
+                try {
+                    result = callback(tx);
+                } catch (cb_err) {
+                    if self.is_arity_err(cb_err) {
+                        fallback_legacy = true;
+                        try {
+                            conn.exec(conn.rollback_sql());
+                        } catch (_rb0) {
+                        }
+                    } else {
+                        throw cb_err;
+                    }
+                }
+                if not fallback_legacy {
+                    conn.exec(conn.commit_sql());
+                }
+            } catch (e) {
+                try {
+                    conn.exec(conn.rollback_sql());
+                } catch (_rb_err) {
+                }
+                conn.set_in_transaction(false);
+                p.release(conn);
+                throw e;
+            }
+            conn.set_in_transaction(false);
+            p.release(conn);
+            if fallback_legacy {
+                return self.run_legacy_transaction(callback);
+            }
+            return result;
+        }
+        return self.run_legacy_transaction(callback);
     }
 
     public fn checkpoint(self) {

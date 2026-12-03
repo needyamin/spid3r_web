@@ -41,9 +41,11 @@ public let config_http = {
     "trusted_proxies": _http_env_proxies(),
     // Graceful shutdown request drain window in milliseconds.
     "drain_ms": _http_env_int("SPID3R_TASK_DRAIN_MS", 2_000),
-    // Server listener overrides (0 = defer to spid3r.ini [net] defaults).
-    "max_body_bytes": _http_env_int("SPID3R_NET_MAX_BODY", 0),
-    "max_headers": _http_env_int("SPID3R_NET_MAX_HEADERS", 0),
-    "timeout_ms": _http_env_int("SPID3R_NET_TIMEOUT_MS", 0),
-    "keepalive_ms": _http_env_int("SPID3R_NET_KEEPALIVE_MS", 0)
+    // Safe fail-closed HTTP server limits (overridable via SPID3R_NET_* env vars).
+    "max_body_bytes": _http_env_int("SPID3R_NET_MAX_BODY", 2_097_152),
+    "max_headers": _http_env_int("SPID3R_NET_MAX_HEADERS", 64),
+    "timeout_ms": _http_env_int("SPID3R_NET_TIMEOUT_MS", 30_000),
+    "keepalive_ms": _http_env_int("SPID3R_NET_KEEPALIVE_MS", 5_000),
+    // Route prefix treated as JSON API by default (used by ErrorRenderer & Request.wants_json).
+    "api_prefix": "/api/"
 };

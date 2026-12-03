@@ -4,12 +4,13 @@
 import "framework/Foundation/Config";
 import "framework/Database/Driver";
 
-// Bounded O(1) cache of validated SQL identifiers (eliminates per-clause char scans).
+// Bounded, mutex-guarded O(1) cache of validated SQL identifiers (eliminates per-clause char scans).
 let _valid_sql_idents = {
 };
 let _valid_sql_ident_count = {
     "n": 0
 };
+let _valid_sql_ident_lock = mutex(true);
 
 fn is_ident_byte(b: int) -> bool {
     return (b >= 97 and b <= 122) or (b >= 65 and b <= 90) or (b >= 48 and b <= 57) or b == 95 or b == 46;
@@ -19,16 +20,24 @@ fn is_ident_byte(b: int) -> bool {
 // ever come from code constants — this guard makes a mistake loud instead of
 // injectable. Allows letters, digits, underscore and dot (qualified names).
 public fn sql_check_identifier(name: string) -> string {
+    let _g0 = _valid_sql_ident_lock.lock();
     if _valid_sql_idents.has(name) {
-        return _valid_sql_idents[name];
+        let hit0 = _valid_sql_idents[name];
+        _valid_sql_ident_lock.unlock();
+        return hit0;
     }
+    _valid_sql_ident_lock.unlock();
     let s = string(name).trim();
     if s.len() == 0 {
         throw "SQL identifier must not be empty";
     }
+    let _g1 = _valid_sql_ident_lock.lock();
     if _valid_sql_idents.has(s) {
-        return _valid_sql_idents[s];
+        let hit1 = _valid_sql_idents[s];
+        _valid_sql_ident_lock.unlock();
+        return hit1;
     }
+    _valid_sql_ident_lock.unlock();
     let toks = s.split(" ");
     let ti = 0;
     let tn = toks.len();
@@ -52,6 +61,7 @@ public fn sql_check_identifier(name: string) -> string {
         }
         ti = ti + 1;
     }
+    let _g2 = _valid_sql_ident_lock.lock();
     if _valid_sql_ident_count["n"] >= 4096 {
         _valid_sql_idents = {
         };
@@ -60,6 +70,7 @@ public fn sql_check_identifier(name: string) -> string {
     _valid_sql_idents[name] = s;
     _valid_sql_idents[s] = s;
     _valid_sql_ident_count["n"] = _valid_sql_ident_count["n"] + 1;
+    _valid_sql_ident_lock.unlock();
     return s;
 }
 

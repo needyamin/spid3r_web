@@ -6,6 +6,18 @@
 import "framework/Http/Response";
 import "framework/View/BD";
 import "framework/Http/HttpException";
+import "framework/Foundation/Config";
+
+fn wants_json_error(req: any) -> bool {
+    let api_pfx = string(Config.get("http.api_prefix", "/api/"));
+    if api_pfx != "" and req.path.starts_with(api_pfx) {
+        return true;
+    }
+    if req.header("accept", "").lower().contains("application/json") {
+        return true;
+    }
+    return req.header("content-type", "").lower().contains("application/json");
+}
 
 /// Renders JSON-aware HTTP error responses (404, 419 CSRF, 4xx, 500) without leaking stack traces.
 public class ErrorRenderer {
@@ -16,7 +28,7 @@ public class ErrorRenderer {
         let _ = self;
         let status = int(e["status"]);
         let message = string(e["message"]);
-        if req.path.starts_with("/api/") or req.header("accept", "").contains("application/json") {
+        if wants_json_error(req) {
             let body = {
                 "error": message, "status": status
             };
@@ -71,10 +83,10 @@ public class ErrorRenderer {
         return html(html_content, status).to_http();
     }
 
-    // 404: JSON payload for /api/* paths, dark-theme card page otherwise.
+    // 404: JSON payload for API/JSON clients, dark-theme card page otherwise.
     public static fn not_found(req: any) -> map {
         let _ = self;
-        if req.path.starts_with("/api/") or req.header("accept", "").contains("application/json") {
+        if wants_json_error(req) {
             let body = {
                 "error": "Not Found",
                 "message": "The requested endpoint was not found.",
@@ -116,7 +128,7 @@ public class ErrorRenderer {
     // 419: CSRF token missing/invalid on a cookie-session form post.
     public static fn csrf_timeout(req: any) -> map {
         let _ = self;
-        if req.path.starts_with("/api/") {
+        if wants_json_error(req) {
             return json({
                 "error": "CSRF Token Mismatch",
                 "message": "Missing or invalid CSRF token."
@@ -135,7 +147,7 @@ public class ErrorRenderer {
         let _ = self;
         let err_str = string(exception);
         println("[Spid3rWeb] 500 error on {req.method} {req.path}: {err_str}");
-        if req.path.starts_with("/api/") {
+        if wants_json_error(req) {
             return json({
                 "error": "Internal Server Error",
                 "message": "An unexpected error occurred."

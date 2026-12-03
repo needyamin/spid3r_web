@@ -14,6 +14,7 @@
 // cacheable (documented limitation).
 
 import "framework/Database/DB";
+import "framework/Cache/CacheMemory";
 
 // ---------------------------------------------------------------------------
 // Shared helpers
@@ -58,38 +59,19 @@ public class MemoryCacheStore {
     public let items;
     public let max_entries;
     private let store_lock;
+    private let access_seq;
 
     fn new (max_entries: int = 10000) {
         self.items = {
         };
         self.max_entries = max_entries;
         self.store_lock = mutex(true);
+        self.access_seq = 0;
     }
 
     public fn driver_name(self) -> string {
         let _ = self;
         return "memory";
-    }
-
-    fn evict_if_needed(self) {
-        if self.max_entries <= 0 or self.items.len() < self.max_entries {
-            return;
-        }
-        // First pass: sweep expired entries
-        let keys = self.items.keys();
-        for k in keys {
-            if self.items.has(k) and cache_is_expired(int(self.items[k]["expires_at"])) {
-                self.items.remove(k);
-            }
-        }
-        // Second pass: if still at capacity, evict the oldest inserted key
-        while self.items.len() >= self.max_entries {
-            let remaining = self.items.keys();
-            if remaining.len() == 0 {
-                break;
-            }
-            self.items.remove(remaining[0]);
-        }
     }
 
     public fn get(self, key: string, default_val: any = null) -> any {
@@ -100,11 +82,12 @@ public class MemoryCacheStore {
         }
         let entry = self.items[key];
         if cache_is_expired(int(entry["expires_at"])) {
-            // Lazy eviction
             self.items.remove(key);
             self.store_lock.unlock();
             return default_val;
         }
+        self.access_seq = self.access_seq + 1;
+        entry["touched"] = self.access_seq;
         let val = entry["value"];
         self.store_lock.unlock();
         return val;
@@ -112,14 +95,7 @@ public class MemoryCacheStore {
 
     public fn gc(self) -> int {
         let _g = self.store_lock.lock();
-        let removed = 0;
-        let keys = self.items.keys();
-        for k in keys {
-            if self.items.has(k) and cache_is_expired(int(self.items[k]["expires_at"])) {
-                self.items.remove(k);
-                removed = removed + 1;
-            }
-        }
+        let removed = mem_gc_expired(self.items);
         self.store_lock.unlock();
         return removed;
     }
@@ -127,11 +103,19 @@ public class MemoryCacheStore {
     public fn put(self, key: string, value: any, seconds: any) -> bool {
         let _g = self.store_lock.lock();
         if not self.items.has(key) {
-            self.evict_if_needed();
+            mem_evict_lru(self.items, self.max_entries);
         }
+        self.access_seq = self.access_seq + 1;
+        let ttl_n = if seconds != null and int(seconds) > 0 {
+            int(seconds)
+        } else {
+            0
+        };
         self.items[key] = {
             "value": value,
-            "expires_at": cache_expiration(seconds)
+            "expires_at": cache_expiration(seconds),
+            "ttl": ttl_n,
+            "touched": self.access_seq
         };
         self.store_lock.unlock();
         return true;
@@ -146,35 +130,34 @@ public class MemoryCacheStore {
             }
             self.items.remove(key);
         }
-        self.evict_if_needed();
+        mem_evict_lru(self.items, self.max_entries);
+        self.access_seq = self.access_seq + 1;
+        let ttl_n = if seconds != null and int(seconds) > 0 {
+            int(seconds)
+        } else {
+            0
+        };
         self.items[key] = {
             "value": value,
-            "expires_at": cache_expiration(seconds)
+            "expires_at": cache_expiration(seconds),
+            "ttl": ttl_n,
+            "touched": self.access_seq
         };
         self.store_lock.unlock();
         return true;
     }
 
-    public fn increment(self, key: string, by: int = 1) -> int {
+    public fn increment(self, key: string, by: int = 1, ttl_seconds: int = 0) -> int {
         let _g = self.store_lock.lock();
-        let current = 0;
-        let exp = 0;
-        if self.items.has(key) {
-            let entry = self.items[key];
-            if not cache_is_expired(int(entry["expires_at"])) {
-                current = int(entry["value"]);
-                exp = int(entry["expires_at"]);
-            } else {
-                self.items.remove(key);
-            }
-        } else {
-            self.evict_if_needed();
-        }
-        let next = current + by;
-        self.items[key] = {
-            "value": next,
-            "expires_at": exp
-        };
+        self.access_seq = self.access_seq + 1;
+        let next = mem_increment_entry(
+            self.items,
+            self.max_entries,
+            key,
+            by,
+            ttl_seconds,
+            self.access_seq
+        );
         self.store_lock.unlock();
         return next;
     }

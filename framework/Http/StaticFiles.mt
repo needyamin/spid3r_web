@@ -36,6 +36,42 @@ public const MIME_TYPES = {
 
 const ASCII_LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
+// Bounded, mutex-guarded gzip buffer cache keyed by "path|size|mtime".
+let _static_gz_lock = mutex(true);
+let _static_gz_cache = {
+};
+const STATIC_GZ_MAX_ENTRIES = 64;
+
+public fn static_gzip_cache_clear() {
+    let _g = _static_gz_lock.lock();
+    _static_gz_cache = {
+    };
+    _static_gz_lock.unlock();
+}
+
+public fn static_gzip_cache_get(key: string) -> any {
+    let _g = _static_gz_lock.lock();
+    let hit = if _static_gz_cache.has(key) {
+        _static_gz_cache[key]
+    } else {
+        null
+    };
+    _static_gz_lock.unlock();
+    return hit;
+}
+
+public fn static_gzip_cache_put(key: string, data: any) {
+    let _g = _static_gz_lock.lock();
+    if not _static_gz_cache.has(key) and _static_gz_cache.len() >= STATIC_GZ_MAX_ENTRIES {
+        let ks = _static_gz_cache.keys();
+        if ks.len() > 0 {
+            _static_gz_cache.remove(ks[0]);
+        }
+    }
+    _static_gz_cache[key] = data;
+    _static_gz_lock.unlock();
+}
+
 // Reject parent-directory segments (".."), backslashes, NULs, encoded slashes,
 // and leading Windows drive letters while permitting harmless dots/colons inside
 // single filenames (e.g., "app..min.js", "v1:2.css").
@@ -323,6 +359,7 @@ public fn try_serve_static(path: string, req: any = null, debug: bool = false) -
     let file_bytes = -1;
     let sz_res = file_size(p);
     let mt_res = file_mtime(p);
+    let file_mtime_str = "";
     if sz_res.is_ok() {
         file_bytes = int(sz_res.unwrap());
     }
@@ -333,6 +370,7 @@ public fn try_serve_static(path: string, req: any = null, debug: bool = false) -
     };
     if sz_res.is_ok() and mt_res.is_ok() {
         let mt = mt_res.unwrap();
+        file_mtime_str = string(mt);
         etag_val = "W/\"{file_bytes}-{mt}\"";
         if req != null and range_hdr == "" {
             let inm = req.header("if-none-match", "");
@@ -363,11 +401,18 @@ public fn try_serve_static(path: string, req: any = null, debug: bool = false) -
     } elif req != null and req.method != "HEAD" and string(
         req.header("accept-encoding", "")
     ).lower().contains("gzip") and is_text_content_type(ct) and file_bytes >= 1_024 and file_bytes <= 2_097_152 {
-        let res = read_file(p);
-        if res.is_err() {
-            return null;
+        let gz_key = "{p}|{file_bytes}|{file_mtime_str}";
+        let gz = static_gzip_cache_get(gz_key);
+        if gz == null {
+            let res = read_file(p);
+            if res.is_err() {
+                return null;
+            }
+            gz = gzip_compress(string(res.unwrap()));
+            if file_bytes <= 524_288 {
+                static_gzip_cache_put(gz_key, gz);
+            }
         }
-        let gz = gzip_compress(string(res.unwrap()));
         resp = response("", 200);
         resp.stream([gz], ct, 200);
         resp.header("content-encoding", "gzip");

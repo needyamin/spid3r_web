@@ -4,12 +4,15 @@
 import "DB";
 import "ModelHelpers";
 import "framework/Events/Event";
+import "framework/Foundation/Config";
 
 /// Active Record base class providing attributes, casts, hidden columns, dirty tracking, and persistence.
 public class Model {
     public let table;
     public let primary_key;
     public let fillable;
+    public let guarded;
+    public let unguarded;
     public let hidden;
     public let casts;
     public let attributes;
@@ -25,6 +28,17 @@ public class Model {
         if self.fillable == null {
             self.fillable = [];
         }
+        self.guarded = [
+        "id",
+        "role",
+        "roles",
+        "is_admin",
+        "admin",
+        "permissions",
+        "password_hash",
+        "remember_token"
+        ];
+        self.unguarded = false;
         self.hidden = [];
         self.casts = {
         };
@@ -120,10 +134,35 @@ public class Model {
         return val;
     }
 
+    public fn is_mass_assignable(self, col: string) -> bool {
+        if self.unguarded {
+            return true;
+        }
+        if self.fillable.len() > 0 {
+            return self.fillable.contains(col);
+        }
+        if Config.get("database.strict_mass_assignment", false) == true {
+            return false;
+        }
+        return not self.guarded.contains(col);
+    }
+
+    public fn fill(self, attrs: map) -> Model {
+        if attrs != null and type_of(attrs) == "map" {
+            for (k, v) in attrs {
+                let col = string(k);
+                if self.is_mass_assignable(col) {
+                    self.attributes[col] = v;
+                }
+            }
+        }
+        return self;
+    }
+
     private fn collect_dirty_updates(self, data_to_update, has_orig: bool) {
         for (k, v) in self.attributes {
             if k != self.primary_key {
-                if self.fillable.len() == 0 or self.fillable.contains(k) or k == "created_at" or k == "updated_at" {
+                if self.is_mass_assignable(k) or k == "created_at" or k == "updated_at" {
                     if not has_orig or self.is_dirty(k) {
                         data_to_update[k] = self.prepare_db_value(k, v);
                     }
@@ -174,7 +213,7 @@ public class Model {
         let data_to_insert = {
         };
         for (k, v) in self.attributes {
-            if self.fillable.len() == 0 or self.fillable.contains(k) or k == "created_at" or k == "updated_at" {
+            if self.is_mass_assignable(k) or k == "created_at" or k == "updated_at" {
                 data_to_insert[k] = self.prepare_db_value(k, v);
             }
         }
@@ -192,11 +231,7 @@ public class Model {
     }
 
     public fn update(self, new_attributes: map) -> any {
-        for (k, v) in new_attributes {
-            if self.fillable.len() == 0 or self.fillable.contains(k) {
-                self.attributes[k] = v;
-            }
-        }
+        self.fill(new_attributes);
         return self.save();
     }
 

@@ -244,6 +244,32 @@ public class DoctorCommand {
             self.rec(stats, "pass", "security policy", "basedir='{bd}', disable='{dis_mods}'");
         }
 
+        // 5b. HTTP DoS & timeout limits
+        let max_b = int(Config.get("http.max_body_bytes", 0));
+        let max_h = int(Config.get("http.max_headers", 0));
+        let t_ms = int(Config.get("http.timeout_ms", 0));
+        let ka_ms = int(Config.get("http.keepalive_ms", 0));
+        if max_b > 0 and max_h > 0 and t_ms > 0 and ka_ms > 0 {
+            self.rec(
+                stats,
+                "pass",
+                "http limits",
+                "body={max_b}B, headers={max_h}, timeout={t_ms}ms, keepalive={ka_ms}ms"
+            );
+        } else {
+            let lvl_h = if is_production() {
+                "fail"
+            } else {
+                "warn"
+            };
+            self.rec(
+                stats,
+                lvl_h,
+                "http limits",
+                "fail-open zero limit detected (body={max_b}, headers={max_h}, timeout={t_ms}, keepalive={ka_ms})"
+            );
+        }
+
         // 6. Required writable directories
         let dirs = [
         "{root}storage",
@@ -288,10 +314,22 @@ public class DoctorCommand {
             self.check_posix_perms(stats, root, fix);
         }
 
-        // 8. Database health
+        // 8. Database health & sessions table check
         if DB.ping() {
             let drv = DB.driver_name();
             self.rec(stats, "pass", "database", "{drv} reachable (SELECT 1 ok)");
+            let sess_tbl = string(Config.get("session.table", "sessions"));
+            try {
+                let _sr = DB.select("SELECT 1 FROM {sess_tbl} LIMIT 1", []);
+                self.rec(stats, "pass", "sessions table", "'{sess_tbl}' present");
+            } catch (_se) {
+                self.rec(
+                    stats,
+                    "warn",
+                    "sessions table",
+                    "table '{sess_tbl}' not found (run 'spid3r magic migrate' for cookie auth & CSRF)"
+                );
+            }
         } else {
             self.rec(stats, "fail", "database", "unable to reach configured database");
         }

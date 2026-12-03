@@ -21,19 +21,19 @@ public fn build_server_opts(server_opts: any, is_tls: bool) -> map {
     let opts = {
         "access_log": false, "keep_alive": true, "drain_ms": drain_ms
     };
-    let max_body = int(Config.get("http.max_body_bytes", 0));
+    let max_body = int(Config.get("http.max_body_bytes", 2_097_152));
     if max_body > 0 {
         opts["max_body_bytes"] = max_body;
     }
-    let max_hdrs = int(Config.get("http.max_headers", 0));
+    let max_hdrs = int(Config.get("http.max_headers", 64));
     if max_hdrs > 0 {
         opts["max_headers"] = max_hdrs;
     }
-    let timeout_ms = int(Config.get("http.timeout_ms", 0));
+    let timeout_ms = int(Config.get("http.timeout_ms", 30_000));
     if timeout_ms > 0 {
         opts["timeout_ms"] = timeout_ms;
     }
-    let keepalive_ms = int(Config.get("http.keepalive_ms", 0));
+    let keepalive_ms = int(Config.get("http.keepalive_ms", 5_000));
     if keepalive_ms > 0 {
         opts["idle_timeout_ms"] = keepalive_ms;
     }

@@ -46,39 +46,25 @@ public class Application {
 
     fn new (base_path: string = ".", opts: any = null) {
         self.base_path = base_path;
-        let isolated = false;
-        let default_cors = true;
-        self.serve_static_files = true;
-        self.csrf_enabled = true;
-        self.auto_json_cors = true;
-        self.name = "Spid3rWeb";
-
-        if opts != null and type_of(opts) == "map" {
-            if opts.has("isolated") {
-                isolated = opts["isolated"] == true;
-            }
-            if opts.has("name") {
-                self.name = string(opts["name"]);
-            }
-            if opts.has("static_files") {
-                self.serve_static_files = opts["static_files"] == true;
-            }
-            if opts.has("csrf") {
-                self.csrf_enabled = opts["csrf"] == true;
-            }
-            if opts.has("cors") {
-                default_cors = opts["cors"] == true;
-                self.auto_json_cors = default_cors;
-            }
-        }
-
-        if isolated {
-            self.router = new Router();
+        let is_map = opts != null and type_of(opts) == "map";
+        let isolated = is_map and opts.has("isolated") and opts["isolated"] == true;
+        self.name = if is_map and opts.has("name") {
+            string(opts["name"])
         } else {
-            self.router = Route;
-        }
+            "Spid3rWeb"
+        };
+        self.serve_static_files = not (
+            is_map and opts.has("static_files") and opts["static_files"] != true
+        );
+        self.csrf_enabled = not (is_map and opts.has("csrf") and opts["csrf"] != true);
+        self.auto_json_cors = not (is_map and opts.has("cors") and opts["cors"] != true);
+        self.router = if isolated {
+            new Router()
+        } else {
+            Route
+        };
 
-        if default_cors {
+        if self.auto_json_cors {
             self.global_middleware = [new CorsMiddleware()];
         } else {
             self.global_middleware = [];
@@ -387,28 +373,7 @@ public class Application {
             return ErrorRenderer.server_error(req, parse_err);
         }
 
-        let auth = new AuthManager();
-        req.auth = auth;
-        if req.session_id != "" {
-            auth.authenticate_token(req.session_id);
-            if auth.check() {
-                req.user_data = auth.user();
-            }
-        }
-
         let m = req.method;
-        if self.csrf_enabled and (m == "POST" or m == "PUT" or m == "PATCH" or m == "DELETE") {
-            let origin = req.header("origin", "");
-            if origin != "" and not is_same_origin(req, origin) {
-                let plain = response("403 Forbidden — cross-origin request rejected", 403);
-                plain.headers["content-type"] = "text/plain";
-                return plain.to_http();
-            }
-            if not csrf_valid(req) {
-                return ErrorRenderer.csrf_timeout(req);
-            }
-        }
-
         if self.serve_static_files and (m == "GET" or m == "HEAD") and is_static_prefix(req.path) {
             let static_res = try_serve_static(req.path, req, self.debug);
             if static_res != null {
@@ -419,12 +384,45 @@ public class Application {
             }
         }
 
+        let is_mut = m == "POST" or m == "PUT" or m == "PATCH" or m == "DELETE";
+        if self.csrf_enabled and is_mut {
+            let origin = req.header("origin", "");
+            if origin != "" and not is_same_origin(req, origin) {
+                let plain = response("403 Forbidden — cross-origin request rejected", 403);
+                plain.headers["content-type"] = "text/plain";
+                return plain.to_http();
+            }
+        }
+
+        let has_global_mw = self.global_middleware.len() > 0;
+        let fast_match = if has_global_mw {
+            null
+        } else {
+            self.router.match_route(m, req.path)
+        };
+        if not has_global_mw and fast_match == null and self.router.fallback_handler == null {
+            return self.finalize_http_response(
+                req,
+                self.normalize_response(self.dispatch_matched_route(req, null))
+            );
+        }
+
+        let auth = new AuthManager();
+        req.auth = auth;
+        if req.session_id != "" {
+            auth.authenticate_token(req.session_id);
+            if auth.check() {
+                req.user_data = auth.user();
+            }
+        }
+        if self.csrf_enabled and is_mut and not csrf_valid(req) {
+            return ErrorRenderer.csrf_timeout(req);
+        }
+
         let final_response = null;
         try {
-            if self.global_middleware.len() == 0 {
-                // Zero-pipeline fast path
-                let match_result = self.router.match_route(req.method, req.path);
-                final_response = self.dispatch_matched_route(req, match_result);
+            if not has_global_mw {
+                final_response = self.dispatch_matched_route(req, fast_match);
             } else {
                 let global_pipeline = new Pipeline();
                 let me = self;
