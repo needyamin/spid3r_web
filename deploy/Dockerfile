@@ -5,7 +5,7 @@
 # verifies its SHA-256 checksum, then runs the app as an unprivileged user.
 #
 # The server binds 0.0.0.0 when SPID3R_HOST=0.0.0.0 (framework default stays
-# loopback for local dev — see framework/Application.matrix listen()).
+# loopback for local dev — see framework/Application.mt listen()).
 # ============================================================================
 FROM debian:bookworm-slim AS runtime
 
@@ -58,7 +58,7 @@ RUN groupadd --system spid3r \
 WORKDIR /var/www/app
 
 # Copy only runtime application files (no tests, docs, or .env secrets)
-COPY magic server.matrix spider.toml ./
+COPY magic server.mt spider.toml ./
 COPY spid3r.ini.example ./spid3r.ini
 COPY app/ app/
 COPY bootstrap/ bootstrap/

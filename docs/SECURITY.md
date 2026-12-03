@@ -1,6 +1,6 @@
 # Spid3rWeb Security Architecture & Operations Guide
 
-**Verified against:** Spid3r `v1.1.1+` · **Modules:** `config/{security,upload,http,auth}.matrix`, `framework/Foundation/{Config,Env,RuntimeVersion}.matrix`, `framework/Http/{CookieJar,Csrf,StaticFiles,RequestParser,Response,Middleware}.matrix`, `framework/Auth/{Hash,Jwt,Auth}.matrix`, `spid3r.ini.example`
+**Verified against:** Spid3r `v1.1.1+` · **Modules:** `config/{security,upload,http,auth}.mt`, `framework/Foundation/{Config,Env,RuntimeVersion}.mt`, `framework/Http/{CookieJar,Csrf,StaticFiles,RequestParser,Response,Middleware}.mt`, `framework/Auth/{Hash,Jwt,Auth}.mt`, `spid3r.ini.example`
 
 ---
 
@@ -11,12 +11,12 @@ The upstream Spid3r language manual (`../docs/SECURITY.md`, "Known gaps") notes:
 
 That note applies **only** to the minimal built-in `web` module shipped in Spid3r's standard library. **Spid3rWeb (`spid3r_web`) implements full server-side protections:**
 
-- **2-Layer CSRF Defense (`framework/Http/Csrf.matrix`, `Application.handle_request`)**:
+- **2-Layer CSRF Defense (`framework/Http/Csrf.mt`, `Application.handle_request`)**:
   1. **Origin validation (`is_same_origin`)**: For `POST`/`PUT`/`PATCH`/`DELETE`, verifies any `Origin` header matches `Host` (normalizing scheme default ports).
   2. **Per-session synchronizer token (`csrf_valid`)**: Cookie-authenticated mutations without an `Origin` header must present the CSPRNG `_csrf` token issued at login and stored server-side.
 - **Server-Side Sessions (`sessions` table & `SessionStore`)**:
-  - Authenticated login sessions (`Auth.matrix`) issue an opaque CSPRNG `sess_<hex>` token stored in the database `sessions` table (`payload` never lives in browser cookies).
-  - General session/flash data (`SessionStore`, `framework/Session/Session.matrix`) is kept server-side via `Cache` (`session:<id>`) and referenced by an `HttpOnly`, `SameSite=Lax`, validated cookie (`CookieJar`).
+  - Authenticated login sessions (`Auth.mt`) issue an opaque CSPRNG `sess_<hex>` token stored in the database `sessions` table (`payload` never lives in browser cookies).
+  - General session/flash data (`SessionStore`, `framework/Session/Session.mt`) is kept server-side via `Cache` (`session:<id>`) and referenced by an `HttpOnly`, `SameSite=Lax`, validated cookie (`CookieJar`).
 
 ---
 
@@ -40,7 +40,7 @@ Key directives:
 
 ### Important Confinement Boundary (`basedir` Alone Is Not a Jail)
 
-Per Spid3r's `SECURITY.md`, `[security] basedir` restricts path-taking natives, **not child OS processes** spawned through `exec_capture` / `spawn_process`. When running a dedicated HTTP server via `spid3r run server.matrix` (without running CLI migrations inside the same process), also enable in `[security]`:
+Per Spid3r's `SECURITY.md`, `[security] basedir` restricts path-taking natives, **not child OS processes** spawned through `exec_capture` / `spawn_process`. When running a dedicated HTTP server via `spid3r run server.mt` (without running CLI migrations inside the same process), also enable in `[security]`:
 
 ```ini
 disable_natives = spawn_process, exec_capture, run_payload, run_payload_strict
@@ -54,14 +54,14 @@ And pair with container/OS isolation (`USER spid3r`, unprivileged Linux UID, `--
 
 | Control | Implementation | Notes |
 |---|---|---|
-| **Fail-closed `APP_ENV` / `APP_KEY`** | `Config.matrix`, `Application.check_production_ready()` | `APP_ENV` defaults to `"production"` (`debug = false`). Production refuses to start if `APP_KEY` / `SPID3R_APP_KEY` is missing, `< 16` chars, or a known placeholder. Run `spid3r magic key:generate`. |
-| **Runtime minimum check** | `RuntimeVersion.matrix` | Verifies Spid3r runtime >= `1.1.1` when CLI binary is inspectable; skipped cleanly in standalone AOT or when `exec_capture` is disabled. |
-| **Password hashing** | `Hash.matrix`, `config/auth.matrix`, `Auth.matrix` | Defaults to **Argon2id** (`m=19456`, `t=2`, `p=1`) with **Bcrypt** verification compatibility and automatic `Hash.needs_rehash()` upgrade on successful login. |
-| **RFC 6265 cookies** | `CookieJar.matrix`, `Response.matrix` | Validates cookie token names, control chars/semicolons, path leading `/`, emits separate `Set-Cookie` headers, and sets `Secure` automatically on HTTPS / production. |
-| **Security headers & CSP** | `config/security.matrix`, `Response.matrix`, `Application.matrix` | Default strict CSP (`default-src 'self'; object-src 'none'; frame-ancestors 'none'`), `nosniff`, `SAMEORIGIN`, `COOP`, `Permissions-Policy`, per-route `.csp()`/`.security_headers()`, and automatic production TLS HSTS. |
-| **Static files & uploads** | `StaticFiles.matrix`, `RequestParser.matrix`, `Storage.matrix`, `config/upload.matrix` | Segment-based traversal guard, upload size/count/extension/MIME validation (`blocked_extensions`: `html`, `htm`, `svg`, `js`, `php`, `exe`, etc.), server-side randomized upload names, and `/uploads/` `Content-Disposition: attachment` + `default-src 'none'; sandbox` CSP. |
-| **Trusted proxies** | `config/http.matrix`, `Request.matrix` | Honors `X-Forwarded-For`, `X-Forwarded-Proto`, and `X-Forwarded-Host` **only** when the peer IP matches `SPID3R_TRUSTED_PROXIES`. |
-| **WebSockets** | `WsServer.matrix` | Atomic `max_clients` slot cap, `max_message_bytes` enforcement, and `allowed_origins` policy helper. |
+| **Fail-closed `APP_ENV` / `APP_KEY`** | `Config.mt`, `Application.check_production_ready()` | `APP_ENV` defaults to `"production"` (`debug = false`). Production refuses to start if `APP_KEY` / `SPID3R_APP_KEY` is missing, `< 16` chars, or a known placeholder. Run `spid3r magic key:generate`. |
+| **Runtime minimum check** | `RuntimeVersion.mt` | Verifies Spid3r runtime >= `1.1.1` when CLI binary is inspectable; skipped cleanly in standalone AOT or when `exec_capture` is disabled. |
+| **Password hashing** | `Hash.mt`, `config/auth.mt`, `Auth.mt` | Defaults to **Argon2id** (`m=19456`, `t=2`, `p=1`) with **Bcrypt** verification compatibility and automatic `Hash.needs_rehash()` upgrade on successful login. |
+| **RFC 6265 cookies** | `CookieJar.mt`, `Response.mt` | Validates cookie token names, control chars/semicolons, path leading `/`, emits separate `Set-Cookie` headers, and sets `Secure` automatically on HTTPS / production. |
+| **Security headers & CSP** | `config/security.mt`, `Response.mt`, `Application.mt` | Default strict CSP (`default-src 'self'; object-src 'none'; frame-ancestors 'none'`), `nosniff`, `SAMEORIGIN`, `COOP`, `Permissions-Policy`, per-route `.csp()`/`.security_headers()`, and automatic production TLS HSTS. |
+| **Static files & uploads** | `StaticFiles.mt`, `RequestParser.mt`, `Storage.mt`, `config/upload.mt` | Segment-based traversal guard, upload size/count/extension/MIME validation (`blocked_extensions`: `html`, `htm`, `svg`, `js`, `php`, `exe`, etc.), server-side randomized upload names, and `/uploads/` `Content-Disposition: attachment` + `default-src 'none'; sandbox` CSP. |
+| **Trusted proxies** | `config/http.mt`, `Request.mt` | Honors `X-Forwarded-For`, `X-Forwarded-Proto`, and `X-Forwarded-Host` **only** when the peer IP matches `SPID3R_TRUSTED_PROXIES`. |
+| **WebSockets** | `WsServer.mt` | Atomic `max_clients` slot cap, `max_message_bytes` enforcement, and `allowed_origins` policy helper. |
 
 ---
 
@@ -85,7 +85,7 @@ On Windows development workstations:
 
 | Subsystem | Single Process | Multiple Workers / Containers | Notes |
 |---|---|---|---|
-| **Cache (`config/cache.matrix`)** | `memory` (dev/test) or `file` | **`file`** (shared volume) or **`database`** | `APP_ENV=production` defaults cache driver to **`file`** automatically when `SPID3R_CACHE_DRIVER` is unset. |
+| **Cache (`config/cache.mt`)** | `memory` (dev/test) or `file` | **`file`** (shared volume) or **`database`** | `APP_ENV=production` defaults cache driver to **`file`** automatically when `SPID3R_CACHE_DRIVER` is unset. |
 | **Throttle (`ThrottleMiddleware`)** | `Cache` (`memory` ok) | Set **`SPID3R_CACHE_DRIVER=database`** (or edge rate-limiting in nginx/Caddy) | `ThrottleMiddleware` stores counters in `Cache`; in-memory counters do not synchronize across separate OS processes. |
 | **Sessions (`sessions` table)** | DB (`sqlite`/`postgres`/`mysql`) | DB (`postgres`/`mysql`/`mariadb`) | Server-side DB table; share across replicas seamlessly. |
 | **Queue (`jobs` table)** | DB or `sync` | DB (`postgres`/`mysql`/`mariadb`) | Uses optimistic compare-and-swap on `reserved_at` (`retry_after` reclamation). |

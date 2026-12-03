@@ -217,7 +217,7 @@ setup_framework() {
   say "Setting up Spid3rWeb in $SCRIPT_DIR ..."
   cd "$SCRIPT_DIR"
 
-  [ -f "server.matrix" ]       || die "server.matrix not found — run this script from the project root"
+  [ -f "server.mt" ]       || die "server.mt not found — run this script from the project root"
   [ -f ".env.example" ]        || die ".env.example not found — run this script from the project root"
   [ -d "database/migrations" ] || die "database/migrations not found — incomplete project?"
 

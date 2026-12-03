@@ -173,9 +173,9 @@ jobs:
           set -eu
           mkdir -p dist/bundle
           LD_LIBRARY_PATH="/usr/lib/llvm-23/lib:${LD_LIBRARY_PATH:-}" \
-            spid3r magic build --release --bundle -o dist/bundle/spid3rweb server.matrix
+            spid3r magic build --release --bundle -o dist/bundle/spid3rweb server.mt
           dist/bundle/spid3rweb --help
-          spid3r magic build --bytecode-only -o dist/bundle/server.matrixc server.matrix
+          spid3r magic build --bytecode-only -o dist/bundle/server.matrixc server.mt
           spid3r magic docs -o dist/bundle/api.html
           cp .env.example spid3r.ini.example README.md dist/bundle/
           archive="dist/spid3rweb-${REL_LABEL}.tar.gz"
@@ -188,11 +188,11 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           New-Item -ItemType Directory -Force -Path dist/bundle | Out-Null
-          spid3r magic build --release --bundle -o dist/bundle/spid3rweb.exe server.matrix
+          spid3r magic build --release --bundle -o dist/bundle/spid3rweb.exe server.mt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & dist/bundle/spid3rweb.exe --help
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          spid3r magic build --bytecode-only -o dist/bundle/server.matrixc server.matrix
+          spid3r magic build --bytecode-only -o dist/bundle/server.matrixc server.mt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           spid3r magic docs -o dist/bundle/api.html
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

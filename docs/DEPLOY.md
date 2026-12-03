@@ -9,7 +9,7 @@
 | Strategy | Command | Ideal For | Runtime Dependencies |
 |---|---|---|---|
 | **Native LLVM AOT (Recommended)** | `spid3r magic build --release --bundle -o dist/spid3rweb` | Standalone Linux/Windows HTTP servers (`spid3rweb --port 8000`) | None (ships compiled machine code + `public/`, `resources/`) |
-| **Compiled Bytecode (`.matrixc`)** | `spid3r magic build --bytecode-only -o dist/server.matrixc` | Environments enforcing `spid3r exec --sandbox`, `--budget`, or `spid3r.ini` limits without shipping `.matrix` source | Spid3r VM runtime (`spid3r exec dist/server.matrixc`) |
+| **Compiled Bytecode (`.matrixc`)** | `spid3r magic build --bytecode-only -o dist/server.matrixc` | Environments enforcing `spid3r exec --sandbox`, `--budget`, or `spid3r.ini` limits without shipping `.mt` source | Spid3r VM runtime (`spid3r exec dist/server.matrixc`) |
 | **Container Image (Docker)** | `docker build -f deploy/Dockerfile -t spid3rweb:latest .` | Reproducible cloud / Compose deployments with pinned `v1.1.1` SHA-256 verification and `USER spid3r` isolation | Docker / OCI runtime |
 | **Bundled GUI Payload (`--bundle-runtime`)** | `spid3r magic build --bytecode --bundle-runtime --embed public/index.html -o dist/app` | Hybrid desktop apps launched via `spid3r gui --payload` (uses `run_payload_strict()` + SHA-256 cached runtime extraction) | Self-contained (`spid3r` embedded; requires an `--embed` HTML UI) |
 
@@ -71,7 +71,7 @@ SPID3R_TASK_DRAIN_MS=2000
 
 - **HTTP/2 termination**: Spid3r's native HTTP server speaks HTTP/1.1 (`serve_listener`); enable HTTP/2 (`h2`) at Nginx (`listen 443 ssl http2`) or Caddy, proxying upstream over HTTP/1.1 keep-alive.
 - `req.client_ip()`, `req.is_secure()`, and `req.host()` honor `X-Forwarded-For`, `X-Forwarded-Proto`, and `X-Forwarded-Host` **only** from IPs/CIDRs listed in `SPID3R_TRUSTED_PROXIES`.
-- In `APP_ENV=production`, HTTPS requests automatically emit `Strict-Transport-Security` (`config/security.matrix`).
+- In `APP_ENV=production`, HTTPS requests automatically emit `Strict-Transport-Security` (`config/security.mt`).
 - Static assets under `/css/`, `/js/`, `/assets/`, etc. support `Accept-Ranges: bytes` (`206`/`416`) and `Content-Encoding: gzip` (`Vary: Accept-Encoding`).
 
 ---

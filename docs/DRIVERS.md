@@ -1,6 +1,6 @@
 # Spid3rWeb Driver Support Matrix
 
-**Runtime baseline:** Spid3r `v1.1.1+` · **Framework modules:** `framework/Database/{Driver,Connection,ServerConnections,ConnectionPool,DatabaseManager,Schema}.matrix` · **Config:** `config/database.matrix`
+**Runtime baseline:** Spid3r `v1.1.1+` · **Framework modules:** `framework/Database/{Driver,Connection,ServerConnections,ConnectionPool,DatabaseManager,Schema}.mt` · **Config:** `config/database.mt`
 
 Spid3rWeb routes all database queries and migrations through the uniform `Driver` interface (`quote_identifier`, `placeholder`, `limit_sql`, `begin_sql`/`commit_sql`/`rollback_sql`, `ping`, `query`, `run`, `exec`, `statement`, `close`).
 
@@ -43,7 +43,7 @@ Managed database providers (AWS RDS, Google Cloud SQL, Azure Database, Neon, Sup
      ALTER USER 'spid3r'@'%' IDENTIFIED WITH mysql_native_password BY 'your-strong-password';
      FLUSH PRIVILEGES;
      ```
-   - `ServerConnections.matrix` (`enhance_db_auth_error`) intercepts both errors at `connect()` / `magic migrate` time and appends explicit plugin remediation instructions instead of a generic socket failure.
+   - `ServerConnections.mt` (`enhance_db_auth_error`) intercepts both errors at `connect()` / `magic migrate` time and appends explicit plugin remediation instructions instead of a generic socket failure.
 
 ---
 
@@ -51,10 +51,10 @@ Managed database providers (AWS RDS, Google Cloud SQL, Azure Database, Neon, Sup
 
 Default new installations place the SQLite database under `storage/database/database.sqlite` (`app.paths.state_dir = "storage"`, separating runtime state from version-controlled `database/{migrations,seeders}/`, while still honoring an existing legacy `database/database.sqlite` if present). `SqliteConnection` creates parent directories automatically.
 
-On every open, `SqliteConnection` (`framework/Database/Connection.matrix`) applies:
+On every open, `SqliteConnection` (`framework/Database/Connection.mt`) applies:
 
 - `PRAGMA journal_mode = WAL;`
-- `PRAGMA synchronous = NORMAL;` (configured in `config/database.matrix`)
+- `PRAGMA synchronous = NORMAL;` (configured in `config/database.mt`)
 - `PRAGMA foreign_keys = ON;`
 - `PRAGMA busy_timeout = 5000;`
 

@@ -21,7 +21,7 @@ max_body = 10485760
 # Max number of HTTP headers per request (431 above)
 max_headers = 64
 # Note: connection limits are bounded by spid3r.max_workers / reverse proxy.
-# Database driver timeouts live in framework/Database/Connection.matrix
+# Database driver timeouts live in framework/Database/Connection.mt
 # (SQLite busy_timeout=5000, PostgreSQL statement_timeout=30000).
 
 [runtime]
@@ -38,16 +38,13 @@ display = false
 [modules]
 # Ensure project-relative framework/*, config/*, and routes/* imports resolve
 path = .
-# Disable untrusted host/WASM dynamic plugins unless explicitly required
-allow_wasm = false
-allow_host = false
 # Block unused network/desktop stdlib modules in production servers
-disable = ssh, ftp, gui
+disable = ftp, gui
 
 [security]
 # Open-basedir allowlist for file-taking natives (S4): confines runtime I/O
 # to static assets, storage, database, templates, and config directories.
 basedir = ./public, ./storage, ./database, ./resources, ./config
-# For dedicated `spid3r run server.matrix` deployments (without `magic migrate`
+# For dedicated `spid3r run server.mt` deployments (without `magic migrate`
 # child spawns), also disable OS process execution natives:
 ; disable_natives = spawn_process, exec_capture, run_payload, run_payload_strict
