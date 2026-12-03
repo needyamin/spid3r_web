@@ -241,6 +241,20 @@ public class LocalDisk {
     public fn append(self, rel: string, contents: string) -> bool {
         let path = self.full(rel);
         self.check_extension_allowed(rel);
+        let payload = string(contents);
+        if self.max_bytes > 0 {
+            let existing = 0;
+            if file_exists(path) {
+                let sz = file_size(path);
+                if sz.is_ok() {
+                    existing = int(sz.unwrap());
+                }
+            }
+            if (existing + len(payload)) > self.max_bytes {
+                let limit = self.max_bytes;
+                throw "storage: append exceeds disk quota ({limit} bytes)";
+            }
+        }
         self.ensure_root();
         self.ensure_parent(path);
         let open_res = file_open(path, "a");
@@ -250,7 +264,7 @@ public class LocalDisk {
         let fh = open_res.unwrap();
         let ok = false;
         try {
-            let w = file_write(fh, string(contents));
+            let w = file_write(fh, payload);
             file_flush(fh);
             ok = w.is_ok();
         } finally {

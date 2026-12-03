@@ -306,13 +306,13 @@ fn main() -> int {
     println("==================================================================");
     if gate {
         let checks = [
-        ["route_matching", r_route, 20_000],
-        ["query_compilation", r_query, 4_000],
+        ["route_matching", r_route, 50_000],
+        ["query_compilation", r_query, 10_000],
         ["json_roundtrip", r_json, 60_000],
-        ["view_render", r_view, 1_500]
+        ["view_render", r_view, 8_000]
         ];
         if r_sql >= 0 {
-            checks.push(["sqlite_select", r_sql, 800]);
+            checks.push(["sqlite_select", r_sql, 1_500]);
         }
         let gate_fails = 0;
         for c in checks {

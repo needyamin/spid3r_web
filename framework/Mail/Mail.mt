@@ -198,8 +198,12 @@ public class Mailer {
             self.smtp_cmd(conn, "MAIL FROM:<{from_address}>", "250", "MAIL FROM");
             self.smtp_cmd(conn, "RCPT TO:<{to_address}>", "250", "RCPT TO");
             self.smtp_cmd(conn, "DATA", "354", "DATA");
-            // Dot-stuff lines beginning with '.' per RFC 5321 Â§4.5.2
-            let safe_body = body.replace("\r\n", "\n").replace("\n.", "\n..").replace("\n", "\r\n");
+            // Dot-stuff lines beginning with '.' per RFC 5321 §4.5.2 (including first line)
+            let safe_body = body.replace("\r\n", "\n").replace("\n.", "\n..");
+            if safe_body.starts_with(".") {
+                safe_body = "." + safe_body;
+            }
+            safe_body = safe_body.replace("\n", "\r\n");
             let from_hdr = from_address;
             if from_name != "" and not from_name.contains("\r") and not from_name.contains("\n") {
                 from_hdr = "{from_name} <{from_address}>";

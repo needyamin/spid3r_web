@@ -17,8 +17,59 @@ public fn resolve_service_secret(custom_secret: string = "") -> string {
     return resolve_app_key();
 }
 
+fn sort_string_list(items: list) -> list {
+    let out = [];
+    for it in items {
+        out.push(string(it));
+    }
+    let i = 1;
+    let n = out.len();
+    while i < n {
+        let key = out[i];
+        let j = i - 1;
+        while j >= 0 and out[j] > key {
+            out[j + 1] = out[j];
+            j -= 1;
+        }
+        out[j + 1] = key;
+        i += 1;
+    }
+    return out;
+}
+
+/// Build a canonical path + sorted query string so inter-service HMAC signatures
+/// cover query parameters identically on both client and server sides.
+public fn canonicalize_service_target(path_or_full: string, query_params: any = null) -> string {
+    let raw = string(path_or_full);
+    let base_path = raw;
+    let pairs = [];
+    if raw.contains("?") {
+        let q_idx = raw.index_of("?");
+        base_path = raw.slice(0, q_idx);
+        let qs = raw.slice(q_idx + 1, raw.len());
+        if qs != "" {
+            for seg in qs.split("&") {
+                if seg != "" {
+                    pairs.push(seg);
+                }
+            }
+        }
+    } elif query_params != null and type_of(query_params) == "map" and query_params.len() > 0 {
+        for (qk, qv) in query_params {
+            let ks = string(qk);
+            let vs = string(qv);
+            pairs.push("{ks}={vs}");
+        }
+    }
+    if pairs.len() == 0 {
+        return base_path;
+    }
+    let sorted = sort_string_list(pairs);
+    return base_path + "?" + sorted.join("&");
+}
+
 /// Sign an outgoing inter-service HTTP request using HMAC-SHA256 over
-/// `service_name + "\n" + timestamp + "\n" + method + "\n" + path + "\n" + body`.
+/// `service_name + "\n" + timestamp + "\n" + method + "\n" + canonical_target + "\n" + body`.
 public fn sign_service_headers(
     service_name: string,
     method: string,
@@ -88,10 +139,11 @@ public fn verify_service_request(
     } else {
         ""
     };
+    let signed_target = canonicalize_service_target(req.path, req.query_params);
     let expected_hdrs = sign_service_headers(
         svc_name,
         req.method,
-        req.path,
+        signed_target,
         body,
         secret,
         ts

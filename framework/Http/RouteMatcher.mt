@@ -479,11 +479,15 @@ public fn dispatch_route_entry(entry: any, req: any) -> any {
         entry.arity = 1;
         return out1;
     } catch (e) {
-        let msg = string(e).lower();
-        if msg.contains("argument") or msg.contains("arity") or msg.contains("parameter") {
-            entry.arity = 2;
+        let em = string(e).lower();
+        let is_arity = em.contains("arity mismatch")
+        or (
+            (em.contains("expects ") or em.contains("expected ")) and em.contains("argument") and em.contains("got ")
+        );
+        if is_arity {
             let res_obj = req.ensure_res();
             let out2 = handler(req, res_obj);
+            entry.arity = 2;
             return if out2 == null {
                 res_obj
             } else {

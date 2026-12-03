@@ -2,6 +2,7 @@
 // Spid3rWeb v2.0 Microservice Liveness, Readiness & Lightweight Metrics Probes
 
 import "framework/Http/Response";
+import "framework/Foundation/Config";
 
 /// Tracks service uptime, request metrics, and pluggable readiness probes (`/health/live`, `/health/ready`, `/metrics`).
 public class ServiceTelemetry {
@@ -78,7 +79,12 @@ public class ServiceTelemetry {
                 }
             } catch (e) {
                 ok_flag = false;
-                detail = string(e);
+                if is_production() {
+                    println("[HealthCheck] readiness probe '{pname}' failed: " +string(e));
+                    detail = "probe failed";
+                } else {
+                    detail = string(e);
+                }
             }
             if not ok_flag {
                 all_ok = false;

@@ -171,7 +171,10 @@ public class ModelRepository {
     }
 
     public fn create(self, attrs: map) -> any {
-        return self.new_instance(attrs).save();
+        let m = self.new_instance({
+        });
+        m.fill(attrs);
+        return m.save();
     }
 
     public fn insertMany(self, rows: list, chunk_size: int = 100) -> int {

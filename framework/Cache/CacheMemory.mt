@@ -20,45 +20,59 @@ public fn mem_expiration(seconds: any) -> int {
     return int(unix_time()) + s;
 }
 
-/// Sweep expired keys first; if still at capacity, evict the least-recently-used
-/// non-`session:` key before ever touching live session keys.
+/// O(1) bounded K-candidate approximated LRU eviction: sweeps expired candidates first,
+/// then evicts the least-recently-used non-`session:` key before ever touching live sessions.
 public fn mem_evict_lru(items: map, max_entries: int) {
     if max_entries <= 0 or items.len() < max_entries {
         return;
     }
-    let keys = items.keys();
-    for k in keys {
-        if items.has(k) and mem_is_expired(int(items[k]["expires_at"])) {
-            items.remove(k);
-        }
-    }
-    while items.len() >= max_entries {
+    let rounds = 0;
+    while items.len() >= max_entries and rounds < 4 {
+        rounds += 1;
         let victim = "";
         let oldest_seq = -1;
         let sess_victim = "";
         let sess_oldest = -1;
+        let expired = [];
+        let checked = 0;
         for (k, entry) in items {
             let ks = string(k);
-            let seq = if entry.has("touched") {
-                int(entry["touched"])
+            if mem_is_expired(int(entry["expires_at"])) {
+                expired.push(ks);
             } else {
-                0
-            };
-            if ks.starts_with("session:") {
-                if sess_oldest == -1 or seq < sess_oldest {
-                    sess_oldest = seq;
-                    sess_victim = ks;
-                }
-            } else {
-                if oldest_seq == -1 or seq < oldest_seq {
-                    oldest_seq = seq;
-                    victim = ks;
+                let seq = if entry.has("touched") {
+                    int(entry["touched"])
+                } else {
+                    0
+                };
+                if ks.starts_with("session:") {
+                    if sess_oldest == -1 or seq < sess_oldest {
+                        sess_oldest = seq;
+                        sess_victim = ks;
+                    }
+                } else {
+                    if oldest_seq == -1 or seq < oldest_seq {
+                        oldest_seq = seq;
+                        victim = ks;
+                    }
                 }
             }
+            checked += 1;
+            if checked >= 16 and (victim != "" or expired.len() > 0) {
+                break;
+            }
         }
-        if victim != "" {
+        for ek in expired {
+            if items.has(ek) {
+                items.remove(ek);
+            }
+        }
+        if items.len() < max_entries {
+            break;
+        }
+        if victim != "" and items.has(victim) {
             items.remove(victim);
-        } elif sess_victim != "" {
+        } elif sess_victim != "" and items.has(sess_victim) {
             items.remove(sess_victim);
         } else {
             break;

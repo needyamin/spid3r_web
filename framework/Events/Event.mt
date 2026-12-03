@@ -33,15 +33,17 @@
 //   - Dispatch is safe from any task; there is no shared mutable state
 //     beyond the listener registry itself.
 
-/// Synchronous event pub/sub bus supporting exact names, trailing `*` wildcards, `once`, and subscribers.
+/// Thread-safe synchronous event pub/sub bus supporting exact names, trailing `*` wildcards, `once`, and subscribers.
 public class EventDispatcher {
     private let listeners;  // name-or-pattern -> list of map("id", int, "handler", fn, "once", bool)
     private let next_id;  // monotonically increasing registration id
+    private let lock;
 
     fn new () {
         self.listeners = {
         };
         self.next_id = 1;
+        self.lock = mutex(true);
     }
 
     public fn listen(self, name: string, handler: any) -> EventDispatcher {
@@ -55,13 +57,18 @@ public class EventDispatcher {
     }
 
     fn register(self, name: string, handler: any, once_flag: bool) {
-        if not self.listeners.has(name) {
-            self.listeners[name] = [];
+        let _g = self.lock.lock();
+        try {
+            if not self.listeners.has(name) {
+                self.listeners[name] = [];
+            }
+            self.listeners[name].push({
+                "id": self.next_id, "handler": handler, "once": once_flag
+            });
+            self.next_id += 1;
+        } finally {
+            self.lock.unlock();
         }
-        self.listeners[name].push({
-            "id": self.next_id, "handler": handler, "once": once_flag
-        });
-        self.next_id += 1;
     }
 
     // Does a registered pattern cover this event name? Exact keys match
@@ -78,26 +85,30 @@ public class EventDispatcher {
         return false;
     }
 
-    // Collect the listeners that would fire, in firing order.
+    // Collect an immutable snapshot of listeners that would fire, in firing order.
     fn matching(self, name: string) {
         let matched = [];
-        if self.listeners.has(name) {
-            for h in self.listeners[name] {
-                matched.push(h);
-            }
-        }
-        for (pattern, pat_list) in self.listeners {
-            if pattern != name and self.pattern_matches(pattern, name) {
-                for h in pat_list {
+        let _g = self.lock.lock();
+        try {
+            if self.listeners.has(name) {
+                for h in self.listeners[name] {
                     matched.push(h);
                 }
             }
+            for (pattern, pat_list) in self.listeners {
+                if pattern != name and self.pattern_matches(pattern, name) {
+                    for h in pat_list {
+                        matched.push(h);
+                    }
+                }
+            }
+        } finally {
+            self.lock.unlock();
         }
         return matched;
     }
 
-    // Fire all matching listeners. Returns a list with one entry per
-    // listener: its return value (null when the handler returns nothing).
+    // Fire all matching listeners outside the registry lock.
     public fn dispatch(self, name: string, payload: any = null) -> list {
         let matched = self.matching(name);
         let results = [];
@@ -116,31 +127,46 @@ public class EventDispatcher {
     }
 
     fn remove_id(self, id: int) {
-        for (key, entries) in self.listeners {
-            let kept = [];
-            for h in entries {
-                if h["id"] != id {
-                    kept.push(h);
+        let _g = self.lock.lock();
+        try {
+            let ks = self.listeners.keys();
+            for key in ks {
+                if not self.listeners.has(key) {
+                    continue;
+                }
+                let entries = self.listeners[key];
+                let kept = [];
+                for h in entries {
+                    if h["id"] != id {
+                        kept.push(h);
+                    }
+                }
+                if kept.len() == 0 {
+                    self.listeners.remove(key);
+                } else {
+                    self.listeners[key] = kept;
                 }
             }
-            if kept.len() == 0 {
-                self.listeners.remove(key);
-            } else {
-                self.listeners[key] = kept;
-            }
+        } finally {
+            self.lock.unlock();
         }
     }
 
     public fn has_listeners(self, name: string) -> bool {
-        if self.listeners.has(name) {
-            return true;
-        }
-        for (pattern, _entries) in self.listeners {
-            if pattern != name and self.pattern_matches(pattern, name) {
+        let _g = self.lock.lock();
+        try {
+            if self.listeners.has(name) {
                 return true;
             }
+            for (pattern, _entries) in self.listeners {
+                if pattern != name and self.pattern_matches(pattern, name) {
+                    return true;
+                }
+            }
+            return false;
+        } finally {
+            self.lock.unlock();
         }
-        return false;
     }
 
     public fn count_listeners(self, name: string) -> int {
@@ -149,33 +175,33 @@ public class EventDispatcher {
 
     // Remove every listener registered under exactly this name or pattern.
     public fn forget(self, name: string) -> EventDispatcher {
-        if self.listeners.has(name) {
-            self.listeners.remove(name);
+        let _g = self.lock.lock();
+        try {
+            if self.listeners.has(name) {
+                self.listeners.remove(name);
+            }
+        } finally {
+            self.lock.unlock();
         }
         return self;
     }
 
     // Class-based listener grouping. The subscriber object must expose a
     // `subscribe(dispatcher)` method that registers its own listeners.
-    // Bind the sink object to a local before closing over it:
-    //   class UserSubscriber {
-    //       public let log;
-    //       fn new() { self.log = list(); }
-    //       public fn subscribe(self, events) {
-    //           let sink = self.log;
-    //           events.listen("user.created", fn(p, n) { sink.push(p); return null; });
-    //       }
-    //   }
-    //   Event.subscribe(new UserSubscriber());
     public fn subscribe(self, subscriber: any) -> EventDispatcher {
         subscriber.subscribe(self);
         return self;
     }
 
     public fn flush(self) -> EventDispatcher {
-        self.listeners = {
-        };
-        self.next_id = 1;
+        let _g = self.lock.lock();
+        try {
+            self.listeners = {
+            };
+            self.next_id = 1;
+        } finally {
+            self.lock.unlock();
+        }
         return self;
     }
 }

@@ -2,6 +2,7 @@
 // Spid3rWeb v2.0 High-Performance Application Kernel & HTTP Request Coordinator
 
 import "framework/Http/Request";
+import "framework/Http/RequestSecurity";
 import "framework/Http/Response";
 import "framework/Http/Router";
 import "framework/Http/Middleware";
@@ -298,7 +299,7 @@ public class Application {
             }
             if self.router.fallback_handler != null {
                 let fb_res = self.router.fallback_handler(r);
-                return self.coerce_handler_output(fb_res);
+                return coerce_app_output(fb_res);
             }
             return ErrorRenderer.not_found(r);
         }
@@ -315,7 +316,10 @@ public class Application {
             if route_entry.middleware_list.len() == 0 {
                 mw_instances = [];
             } else {
-                mw_instances = self.resolve_middleware(route_entry.middleware_list);
+                mw_instances = resolve_app_middleware(
+                    self.middleware_registry,
+                    route_entry.middleware_list
+                );
             }
             route_entry.compiled_mw = mw_instances;
         }
@@ -324,7 +328,7 @@ public class Application {
         if mw_instances.len() == 0 {
             try {
                 let raw_out = self.router.dispatch_entry(route_entry, r);
-                return self.coerce_handler_output(raw_out);
+                return coerce_app_output(raw_out);
             } catch (e) {
                 if is_http_exception(e) {
                     return ErrorRenderer.http_error(r, e);
@@ -339,7 +343,7 @@ public class Application {
         return route_pipeline.then(fn(inner_req) {
             try {
                 let raw_out = me.router.dispatch_entry(route_entry, inner_req);
-                return me.coerce_handler_output(raw_out);
+                return coerce_app_output(raw_out);
             } catch (e) {
                 if is_http_exception(e) {
                     return ErrorRenderer.http_error(inner_req, e);
@@ -373,6 +377,14 @@ public class Application {
             return ErrorRenderer.server_error(req, parse_err);
         }
 
+        let max_b = int(req_cfg_snapshot()["max_body_bytes"]);
+        if max_b > 0 and len(req.body) > max_b {
+            return self.finalize_http_response(
+                req,
+                ErrorRenderer.http_error(req, make_http_exception(413, "Payload Too Large"))
+            );
+        }
+
         let m = req.method;
         if self.serve_static_files and (m == "GET" or m == "HEAD") and is_static_prefix(req.path) {
             let static_res = try_serve_static(req.path, req, self.debug);
@@ -403,7 +415,10 @@ public class Application {
         if not has_global_mw and fast_match == null and self.router.fallback_handler == null {
             return self.finalize_http_response(
                 req,
-                self.normalize_response(self.dispatch_matched_route(req, null))
+                normalize_app_response(
+                    self.dispatch_matched_route(req, null),
+                    self.auto_json_cors
+                )
             );
         }
 
@@ -444,16 +459,10 @@ public class Application {
             return self.finalize_http_response(req, empty.to_http());
         }
 
-        return self.finalize_http_response(req, self.normalize_response(final_response));
-    }
-
-    fn coerce_handler_output(self, res: any) -> any {
-        let _ = self;
-        return coerce_app_output(res);
-    }
-
-    fn normalize_response(self, res) {
-        return normalize_app_response(res, self.auto_json_cors);
+        return self.finalize_http_response(
+            req,
+            normalize_app_response(final_response, self.auto_json_cors)
+        );
     }
 
     fn finalize_http_response(self, req: Request, http_map: map) -> map {
@@ -464,10 +473,6 @@ public class Application {
             self.snap_auto_hsts,
             self.snap_hsts_val
         );
-    }
-
-    private fn resolve_middleware(self, mw_names) {
-        return resolve_app_middleware(self.middleware_registry, mw_names);
     }
 
     public fn check_production_ready(self) {

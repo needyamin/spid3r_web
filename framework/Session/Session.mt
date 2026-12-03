@@ -11,21 +11,49 @@ import "framework/Foundation/Config";
 import "framework/Http/CookieJar";
 import "framework/Http/Response";
 
+let _sess_cfg_lock = mutex(true);
+let _sess_cfg_snap = {
+    "ver": -1,
+    "store_cookie_env": "SPID3R_SID_COOKIE",
+    "store_cookie": "spid3r_sid",
+    "lifetime": 86_400
+};
+
+fn sess_cfg_snapshot() -> map {
+    let cur = Config.version;
+    if _sess_cfg_snap["ver"] == cur {
+        return _sess_cfg_snap;
+    }
+    let env_key = string(Config.get("session.store_cookie_env", "SPID3R_SID_COOKIE")).trim();
+    let cfg_c = string(Config.get("session.store_cookie", "spid3r_sid")).trim();
+    let ttl = int(Config.get("session.lifetime", 86_400));
+    let _g = _sess_cfg_lock.lock();
+    try {
+        _sess_cfg_snap["store_cookie_env"] = env_key;
+        _sess_cfg_snap["store_cookie"] = if cfg_c != "" {
+            cfg_c
+        } else {
+            "spid3r_sid"
+        };
+        _sess_cfg_snap["lifetime"] = ttl;
+        _sess_cfg_snap["ver"] = cur;
+    } finally {
+        _sess_cfg_lock.unlock();
+    }
+    return _sess_cfg_snap;
+}
+
 /// Resolve the configured cookie name for the cache-backed SessionStore.
 public fn resolve_session_store_cookie() -> string {
-    let env_key = string(Config.get("session.store_cookie_env", "SPID3R_SID_COOKIE")).trim();
+    let snap = sess_cfg_snapshot();
+    let env_key = string(snap["store_cookie_env"]);
     if env_key != "" {
         let ev = env(env_key).unwrap_or("").trim();
         if ev != "" {
             return ev;
         }
     }
-    let cfg = string(Config.get("session.store_cookie", "spid3r_sid")).trim();
-    return if cfg != "" {
-        cfg
-    } else {
-        "spid3r_sid"
-    };
+    return string(snap["store_cookie"]);
 }
 
 /// General-purpose key-value session and one-time flash store backed by Cache and HttpOnly cookies.
@@ -151,7 +179,7 @@ public class SessionStore {
 
     public fn save(self) {
         if self.id != "" and self.dirty {
-            let ttl = int(Config.get("session.lifetime", 86400));
+            let ttl = int(sess_cfg_snapshot()["lifetime"]);
             Cache.put("session:" + self.id, self.data, ttl);
             self.dirty = false;
         }
@@ -163,7 +191,7 @@ public class SessionStore {
         }
         self.save();
         if self.new_cookie and type_of(http_map) == "map" and http_map.has("headers") {
-            let ttl = int(Config.get("session.lifetime", 86_400));
+            let ttl = int(sess_cfg_snapshot()["lifetime"]);
             let cookie_str = format_cookie_header(
                 resolve_session_store_cookie(),
                 self.id,

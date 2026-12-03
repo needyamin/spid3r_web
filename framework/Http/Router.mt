@@ -346,26 +346,29 @@ public class Router {
             self.group_meta["version"] = options["version"];
         }
 
-        // Supports both `fn() { ... }` and `fn(r) { ... }` group callbacks
+        // Supports both `fn() { ... }` and `fn(r) { ... }` group callbacks.
+        // Restores group prefix/middleware/meta in `finally` even if either throws.
         try {
-            callback();
-        } catch (cb_err) {
-            let em = string(cb_err).lower();
-            if em.contains("argument") or em.contains("arity") or em.contains("parameter") {
-                callback(self);
-            } else {
-                self.group_prefix = prev_prefix;
-                self.group_name_prefix = prev_name_prefix;
-                self.group_middleware = prev_mw;
-                self.group_meta = prev_meta;
-                throw cb_err;
+            try {
+                callback();
+            } catch (cb_err) {
+                let em = string(cb_err).lower();
+                let is_arity = em.contains("arity mismatch")
+                or (
+                    (em.contains("expects ") or em.contains("expected ")) and em.contains("argument") and em.contains("got ")
+                );
+                if is_arity {
+                    callback(self);
+                } else {
+                    throw cb_err;
+                }
             }
+        } finally {
+            self.group_prefix = prev_prefix;
+            self.group_name_prefix = prev_name_prefix;
+            self.group_middleware = prev_mw;
+            self.group_meta = prev_meta;
         }
-
-        self.group_prefix = prev_prefix;
-        self.group_name_prefix = prev_name_prefix;
-        self.group_middleware = prev_mw;
-        self.group_meta = prev_meta;
         return self;
     }
 
@@ -463,8 +466,12 @@ public class Router {
         try {
             return handler(req);
         } catch (e) {
-            let msg = string(e).lower();
-            if msg.contains("argument") or msg.contains("arity") or msg.contains("parameter") {
+            let em = string(e).lower();
+            let is_arity = em.contains("arity mismatch")
+            or (
+                (em.contains("expects ") or em.contains("expected ")) and em.contains("argument") and em.contains("got ")
+            );
+            if is_arity {
                 let res_obj = req.ensure_res();
                 let out = handler(req, res_obj);
                 if out == null {

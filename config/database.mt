@@ -38,7 +38,7 @@ public let config_database = {
             "journal_mode": "WAL",
             "synchronous": "NORMAL",
             "busy_timeout_ms": 5_000,
-            "pool_size": 4
+            "pool_size": 8
         }
         ,
         "postgres": {

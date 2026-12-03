@@ -202,6 +202,37 @@ public fn enhance_db_auth_error(driver: string, err_msg: string) -> string {
     return raw;
 }
 
+let _sqlite_pragma_lock = mutex(true);
+let _sqlite_pragma_snap = {
+    "ver": -1, "sql": ""
+};
+
+fn sqlite_pragma_sql() -> string {
+    let cur = Config.version;
+    if _sqlite_pragma_snap["ver"] == cur and _sqlite_pragma_snap["sql"] != "" {
+        return _sqlite_pragma_snap["sql"];
+    }
+    let fk_val = if Config.get("database.connections.sqlite.foreign_key_constraints", true) == true {
+        "ON"
+    } else {
+        "OFF"
+    };
+    let jm = string(Config.get("database.connections.sqlite.journal_mode", "WAL")).trim().upper();
+    let sync_mode = string(Config.get("database.connections.sqlite.synchronous", "NORMAL")).trim().upper();
+    let timeout_ms = int(Config.get("database.connections.sqlite.busy_timeout_ms", 5_000));
+    let cache_kb = int(Config.get("database.connections.sqlite.cache_size_kb", -32_000));
+    let mmap_bytes = int(Config.get("database.connections.sqlite.mmap_size", 134_217_728));
+    let built = "PRAGMA foreign_keys = {fk_val}; PRAGMA journal_mode = {jm}; PRAGMA synchronous = {sync_mode}; PRAGMA busy_timeout = {timeout_ms}; PRAGMA temp_store = MEMORY; PRAGMA cache_size = {cache_kb}; PRAGMA mmap_size = {mmap_bytes};";
+    let _g = _sqlite_pragma_lock.lock();
+    try {
+        _sqlite_pragma_snap["sql"] = built;
+        _sqlite_pragma_snap["ver"] = cur;
+    } finally {
+        _sqlite_pragma_lock.unlock();
+    }
+    return built;
+}
+
 public class SqliteConnection implements Driver {
     public let handle;
     public let conn_info;
@@ -220,19 +251,7 @@ public class SqliteConnection implements Driver {
             }
         }
         self.handle = db_open(path);
-        let fk_val = if Config.get("database.connections.sqlite.foreign_key_constraints", true) == true {
-            "ON"
-        } else {
-            "OFF"
-        };
-        let jm = string(Config.get("database.connections.sqlite.journal_mode", "WAL")).trim().upper();
-        let sync_mode = string(Config.get("database.connections.sqlite.synchronous", "NORMAL")).trim().upper();
-        let timeout_ms = int(Config.get("database.connections.sqlite.busy_timeout_ms", 5_000));
-        let cache_kb = int(Config.get("database.connections.sqlite.cache_size_kb", -32_000));
-        let mmap_bytes = int(Config.get("database.connections.sqlite.mmap_size", 134_217_728));
-        self.handle.exec(
-            "PRAGMA foreign_keys = {fk_val}; PRAGMA journal_mode = {jm}; PRAGMA synchronous = {sync_mode}; PRAGMA busy_timeout = {timeout_ms}; PRAGMA temp_store = MEMORY; PRAGMA cache_size = {cache_kb}; PRAGMA mmap_size = {mmap_bytes};"
-        );
+        self.handle.exec(sqlite_pragma_sql());
     }
 
     public fn driver_name(self) -> string {

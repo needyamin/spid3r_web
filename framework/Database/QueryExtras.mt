@@ -122,31 +122,33 @@ public fn qb_cache_get(key: string) -> any {
     return null;
 }
 
+// O(1) bounded K-candidate approximated LRU eviction under lock (avoids O(n) scans at capacity).
 fn _qcache_evict_locked(entries: map, max_entries: int) {
     let now = unix_time();
+    let victim = "";
+    let oldest_seq = -1;
     let expired = [];
+    let checked = 0;
     for (k, v) in entries {
         let exp = int(v["exp"]);
         if exp > 0 and now > exp {
             expired.push(k);
+        } else {
+            let ts = int(v["touched"]);
+            if oldest_seq == -1 or ts < oldest_seq {
+                oldest_seq = ts;
+                victim = string(k);
+            }
+        }
+        checked += 1;
+        if checked >= 16 {
+            break;
         }
     }
     for ek in expired {
         entries.remove(ek);
     }
-    if entries.len() < max_entries {
-        return;
-    }
-    let victim = "";
-    let oldest_seq = -1;
-    for (k, v) in entries {
-        let ts = int(v["touched"]);
-        if oldest_seq == -1 or ts < oldest_seq {
-            oldest_seq = ts;
-            victim = string(k);
-        }
-    }
-    if victim != "" {
+    if entries.len() >= max_entries and victim != "" and entries.has(victim) {
         entries.remove(victim);
     }
 }

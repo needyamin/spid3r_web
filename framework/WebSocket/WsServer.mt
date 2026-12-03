@@ -52,27 +52,30 @@
 //   like the HTTP server. The client registry is mutex-guarded and only
 //   tracks liveness — broadcast() is safe from any task.
 
-/// Concurrent RFC 6455 WebSocket server with client caps, Origin allowlists, frame bounds, and broadcast.
+import "framework/Foundation/Config";
+
+/// Concurrent RFC 6455 WebSocket server with first-message auth gate, client caps, Origin allowlists, frame bounds, and broadcast.
 public class WsServer {
-    // opts.timeout_ms     — per-connection socket timeout in ms (idle cap
-    //                       for unauthenticated or dead connections)
-    // opts.watch_signals  — process-global Ctrl+C/SIGTERM stops the accept
-    //                       loop (true by default; disable when embedding
-    //                       multiple servers in one process)
+    // opts.timeout_ms       — per-connection idle socket timeout in ms
+    // opts.auth_timeout_ms  — short timeout for unauthenticated first-message handshake (default 10s)
+    // opts.watch_signals    — process-global Ctrl+C/SIGTERM stops the accept loop
     public let opts;
     private let handler;
+    private let authenticator;
     private let listener;
     private let clients;  // mutex(map: handle-id -> handle)
 
     fn new () {
         self.opts = {
             "timeout_ms": 300_000,
+            "auth_timeout_ms": 10_000,
             "watch_signals": true,
             "max_clients": 1_000,
             "max_message_bytes": 65_536,
             "allowed_origins": []
         };
         self.handler = null;
+        self.authenticator = null;
         self.listener = -1;
         self.clients = mutex({
         });
@@ -124,10 +127,17 @@ public class WsServer {
         return r;
     }
 
-    // Register the per-connection handler: fn(handle). The handler owns the
-    // connection loop; when it returns, the framework closes the socket.
+    // Register the per-connection handler: fn(handle) or fn(handle, auth_ctx).
     public fn on_connection(self, handler: any) -> WsServer {
         self.handler = handler;
+        return self;
+    }
+
+    /// Register a framework-enforced first-message authenticator: `fn(first_msg, handle) -> any`.
+    /// Returning `false` or `null` (or timing out within `opts.auth_timeout_ms`) closes the
+    /// socket immediately before registering the client or invoking `on_connection`.
+    public fn on_auth(self, auth_fn: any) -> WsServer {
+        self.authenticator = auth_fn;
         return self;
     }
 
@@ -150,6 +160,11 @@ public class WsServer {
         }
         if self.listener < 0 {
             throw "WsServer: call bind() first";
+        }
+        if self.authenticator == null and is_production() {
+            eprint(
+                "[WsServer] Warning: serving WebSocket in production without on_auth() first-message authentication (see docs/SECURITY.md).\n"
+            );
         }
         let timeout_ms = int(self.opts["timeout_ms"]);
         let watch = true;
@@ -217,15 +232,83 @@ public class WsServer {
             return false;
         }
         let h = up.unwrap();
-        let m_up = self.clients.lock();
-        if m_up.has(pending_key) {
-            m_up.remove(pending_key);
+        let auth_ctx = null;
+        if self.authenticator != null {
+            let auth_t = if self.opts.has("auth_timeout_ms") and self.opts["auth_timeout_ms"] != null {
+                int(self.opts["auth_timeout_ms"])
+            } else {
+                10_000
+            };
+            tcp_set_timeout(conn, auth_t);
+            let first = self.recv(h);
+            let authed = false;
+            if first.is_ok() and first.unwrap() != null {
+                let first_msg = first.unwrap();
+                let auth_fn = self.authenticator;
+                try {
+                    try {
+                        auth_ctx = auth_fn(first_msg, h);
+                    } catch (ae) {
+                        let am = string(ae).lower();
+                        let is_arity = am.contains("arity mismatch")
+                        or (
+                            (am.contains("expects ") or am.contains("expected ")) and am.contains("argument") and am.contains("got ")
+                        );
+                        if is_arity {
+                            auth_ctx = auth_fn(first_msg);
+                        } else {
+                            throw ae;
+                        }
+                    }
+                    authed = auth_ctx != null and auth_ctx != false;
+                } catch (_auth_err) {
+                    authed = false;
+                }
+            }
+            if not authed {
+                let m_fail = self.clients.lock();
+                try {
+                    if m_fail.has(pending_key) {
+                        m_fail.remove(pending_key);
+                    }
+                } finally {
+                    self.clients.unlock();
+                }
+                ws_close(h);
+                return false;
+            }
+            tcp_set_timeout(conn, timeout_ms);
         }
-        m_up[string(h)] = h;
-        self.clients.unlock();
+
+        let m_up = self.clients.lock();
+        try {
+            if m_up.has(pending_key) {
+                m_up.remove(pending_key);
+            }
+            m_up[string(h)] = h;
+        } finally {
+            self.clients.unlock();
+        }
         try {
             let f = self.handler;
-            f(h);
+            if self.authenticator != null {
+                try {
+                    f(h, auth_ctx);
+                } catch (he) {
+                    let hm = string(he).lower();
+                    let is_h_arity = hm.contains("arity mismatch")
+                    or (
+                        (hm.contains("expects ") or hm.contains("expected ")) and hm.contains("argument") and hm.contains("got ")
+                    );
+                    if is_h_arity {
+                        f(h);
+                    } else {
+                        throw he;
+                    }
+                }
+            } else {
+                f(h);
+            }
         } finally {
             self.track(h, false);
             ws_close(h);

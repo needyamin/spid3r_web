@@ -34,9 +34,12 @@ public class Model {
         "roles",
         "is_admin",
         "admin",
+        "is_superuser",
+        "is_staff",
         "permissions",
         "password_hash",
-        "remember_token"
+        "remember_token",
+        "api_token"
         ];
         self.unguarded = false;
         self.hidden = [];
@@ -162,10 +165,8 @@ public class Model {
     private fn collect_dirty_updates(self, data_to_update, has_orig: bool) {
         for (k, v) in self.attributes {
             if k != self.primary_key {
-                if self.is_mass_assignable(k) or k == "created_at" or k == "updated_at" {
-                    if not has_orig or self.is_dirty(k) {
-                        data_to_update[k] = self.prepare_db_value(k, v);
-                    }
+                if not has_orig or self.is_dirty(k) {
+                    data_to_update[k] = self.prepare_db_value(k, v);
                 }
             }
         }
@@ -213,9 +214,7 @@ public class Model {
         let data_to_insert = {
         };
         for (k, v) in self.attributes {
-            if self.is_mass_assignable(k) or k == "created_at" or k == "updated_at" {
-                data_to_insert[k] = self.prepare_db_value(k, v);
-            }
+            data_to_insert[k] = self.prepare_db_value(k, v);
         }
 
         let new_id = self.query().insert(data_to_insert);

@@ -155,16 +155,21 @@ public class Pipeline {
                     handled_2arg = true;
                     _mw_arity_set(pt, 2);
                 } catch (err) {
-                    let err_msg = string(err);
-                    if err_msg.contains("argument") or err_msg.contains("arity") or err_msg.contains("parameter") {
+                    let em = string(err).lower();
+                    let is_arity = em.contains("arity mismatch")
+                    or (
+                        (em.contains("expects ") or em.contains("expected ")) and em.contains("argument") and em.contains("got ")
+                    );
+                    if is_arity {
                         handled_2arg = false;
-                        _mw_arity_set(pt, 1);
                     } else {
                         throw err;
                     }
                 }
                 if not handled_2arg {
                     res = pipe.handle(current_req);
+                    // Only cache 1-arg arity AFTER a successful 1-arg invocation (never poison on domain throws).
+                    _mw_arity_set(pt, 1);
                 }
             }
         }

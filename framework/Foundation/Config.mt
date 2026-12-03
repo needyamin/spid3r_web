@@ -76,59 +76,60 @@ public class ConfigRepository {
     public fn get(self, key: string, fallback: any = null) -> any {
         let sk = string(key);
         let _g = self.cfg_lock.lock();
-        if self.flat_cache.has(sk) {
-            let hit = self.flat_cache[sk];
+        try {
+            if self.flat_cache.has(sk) {
+                let hit = self.flat_cache[sk];
+                if hit == "__CFG_MISS__" {
+                    return fallback;
+                }
+                return hit;
+            }
+            let node = self.items;
+            let parts = sk.split(".");
+            let i = 0;
+            let n = parts.len();
+            while i < n {
+                let p = parts[i];
+                if type_of(node) != "map" or not node.has(p) {
+                    self.flat_cache[sk] = "__CFG_MISS__";
+                    return fallback;
+                }
+                node = node[p];
+                i = i + 1;
+            }
+            self.flat_cache[sk] = node;
+            return node;
+        } finally {
             self.cfg_lock.unlock();
-            if hit == "__CFG_MISS__" {
-                return fallback;
-            }
-            return hit;
         }
-        let node = self.items;
-        let parts = sk.split(".");
-        let i = 0;
-        let n = parts.len();
-        while i < n {
-            let p = parts[i];
-            if type_of(node) != "map" or not node.has(p) {
-                self.flat_cache[sk] = "__CFG_MISS__";
-                self.cfg_lock.unlock();
-                return fallback;
-            }
-            node = node[p];
-            i = i + 1;
-        }
-        self.flat_cache[sk] = node;
-        self.cfg_lock.unlock();
-        return node;
     }
 
     // True when the dot-path resolves to an existing value.
     public fn has(self, key: string) -> bool {
         let sk = string(key);
         let _g = self.cfg_lock.lock();
-        if self.flat_cache.has(sk) {
-            let found = self.flat_cache[sk] != "__CFG_MISS__";
-            self.cfg_lock.unlock();
-            return found;
-        }
-        let node = self.items;
-        let parts = sk.split(".");
-        let i = 0;
-        let n = parts.len();
-        while i < n {
-            let p = parts[i];
-            if type_of(node) != "map" or not node.has(p) {
-                self.flat_cache[sk] = "__CFG_MISS__";
-                self.cfg_lock.unlock();
-                return false;
+        try {
+            if self.flat_cache.has(sk) {
+                return self.flat_cache[sk] != "__CFG_MISS__";
             }
-            node = node[p];
-            i = i + 1;
+            let node = self.items;
+            let parts = sk.split(".");
+            let i = 0;
+            let n = parts.len();
+            while i < n {
+                let p = parts[i];
+                if type_of(node) != "map" or not node.has(p) {
+                    self.flat_cache[sk] = "__CFG_MISS__";
+                    return false;
+                }
+                node = node[p];
+                i = i + 1;
+            }
+            self.flat_cache[sk] = node;
+            return true;
+        } finally {
+            self.cfg_lock.unlock();
         }
-        self.flat_cache[sk] = node;
-        self.cfg_lock.unlock();
-        return true;
     }
 
     // Dot-notation write: Config.set("app.maintenance", true).
@@ -139,23 +140,26 @@ public class ConfigRepository {
         let parts = sk.split(".");
         let last = parts[parts.len() - 1];
         let _g = self.cfg_lock.lock();
-        let node = self.items;
-        let i = 0;
-        while i < parts.len() - 1 {
-            let p = parts[i];
-            if not node.has(p) or type_of(node[p]) != "map" {
-                node[p] = {
-                };
+        try {
+            let node = self.items;
+            let i = 0;
+            while i < parts.len() - 1 {
+                let p = parts[i];
+                if not node.has(p) or type_of(node[p]) != "map" {
+                    node[p] = {
+                    };
+                }
+                node = node[p];
+                i = i + 1;
             }
-            node = node[p];
-            i = i + 1;
+            node[last] = value;
+            self.flat_cache = {
+            };
+            self.version = self.version + 1;
+            return true;
+        } finally {
+            self.cfg_lock.unlock();
         }
-        node[last] = value;
-        self.flat_cache = {
-        };
-        self.version = self.version + 1;
-        self.cfg_lock.unlock();
-        return true;
     }
 
     // Every registered namespace: ["app", "auth", ...]

@@ -78,12 +78,69 @@ fn should_retry_status(status: int) -> bool {
     return status == 0 or status == 429 or status == 502 or status == 503 or status == 504;
 }
 
-/// Configurable HTTP/JSON client with retries, backoff, auth, and opt-in circuit breaker.
+// Enforce a client-side deadline around native `http_fetch` (Spid3r's http_fetch
+// opts map rejects unknown keys like `timeout_ms`, so we bound wait cleanly here).
+fn fetch_with_deadline(
+    method: string,
+    url: string,
+    hdrs: map,
+    body_str: any,
+    opts_arg: any,
+    timeout_ms: int
+) -> any {
+    if timeout_ms <= 0 {
+        return http_fetch(method, url, hdrs, body_str, opts_arg);
+    }
+    let state = {
+        "done": false, "res": null
+    };
+    let lock = mutex(true);
+    let _h = spawn (fn() {
+        let r = null;
+        try {
+            r = http_fetch(method, url, hdrs, body_str, opts_arg);
+        } catch (fe) {
+            r = err(string(fe));
+        }
+        let _g = lock.lock();
+        try {
+            state["res"] = r;
+            state["done"] = true;
+        } finally {
+            lock.unlock();
+        }
+        return 0;
+    });
+    let deadline = now_ms() + timeout_ms;
+    while true {
+        let finished = false;
+        let out = null;
+        let _g2 = lock.lock();
+        try {
+            if state["done"] {
+                finished = true;
+                out = state["res"];
+            }
+        } finally {
+            lock.unlock();
+        }
+        if finished {
+            return out;
+        }
+        if now_ms() >= deadline {
+            return err("http client timeout after {timeout_ms}ms");
+        }
+        sleep_ms(5);
+    }
+}
+
+/// Configurable HTTP/JSON client with default 10s timeout, retries, backoff, auth, and opt-in circuit breaker.
 public class HttpClient {
     public let base_url;
     public let default_headers;
     public let retries;
     public let retry_backoff_ms;
+    public let timeout_ms;
     public let fetch_opts;
     public let circuit_threshold;
     public let circuit_reset_ms;
@@ -97,6 +154,7 @@ public class HttpClient {
         };
         self.retries = 0;
         self.retry_backoff_ms = 100;
+        self.timeout_ms = 10_000;
         self.fetch_opts = {
         };
         self.circuit_threshold = 0;
@@ -105,6 +163,8 @@ public class HttpClient {
             "failures": 0, "opened_at": 0
         };
         self.circuit_lock = mutex(true);
+        let explicit_follow = false;
+        let has_api_key = false;
 
         if opts != null and type_of(opts) == "map" {
             if opts.has("base_url") {
@@ -128,6 +188,7 @@ public class HttpClient {
                     hdr_name = string(opts["api_key_header"]).lower();
                 }
                 self.default_headers[hdr_name] = string(opts["api_key"]);
+                has_api_key = true;
             }
             if opts.has("retries") {
                 self.retries = int(opts["retries"]);
@@ -135,8 +196,12 @@ public class HttpClient {
             if opts.has("retry_backoff_ms") {
                 self.retry_backoff_ms = int(opts["retry_backoff_ms"]);
             }
+            if opts.has("timeout_ms") {
+                self.timeout_ms = int(opts["timeout_ms"]);
+            }
             if opts.has("follow_redirects") {
                 self.fetch_opts["follow_redirects"] = opts["follow_redirects"] == true;
+                explicit_follow = true;
             }
             if opts.has("max_redirects") {
                 self.fetch_opts["max_redirects"] = int(opts["max_redirects"]);
@@ -151,6 +216,15 @@ public class HttpClient {
                 self.circuit_reset_ms = int(opts["circuit_reset_ms"]);
             }
         }
+        // Prevent custom X-API-Key headers from leaking across cross-host redirects by default.
+        if has_api_key and not explicit_follow {
+            self.fetch_opts["follow_redirects"] = false;
+        }
+    }
+
+    public fn with_timeout(self, ms: int) -> HttpClient {
+        self.timeout_ms = ms;
+        return self;
     }
 
     public fn with_header(self, key: string, value: string) -> HttpClient {
@@ -278,7 +352,14 @@ public class HttpClient {
         let last_res = null;
 
         while attempt < max_attempts {
-            let r = http_fetch(string(method).upper(), url, hdrs, body_str, opts_arg);
+            let r = fetch_with_deadline(
+                string(method).upper(),
+                url,
+                hdrs,
+                body_str,
+                opts_arg,
+                self.timeout_ms
+            );
             if r.is_ok() {
                 let raw = r.unwrap();
                 let st = int(raw["status"]);

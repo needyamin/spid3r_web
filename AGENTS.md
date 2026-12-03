@@ -23,7 +23,7 @@ Every AI coding agent working in this repository **MUST READ AND OBEY** every ru
 - **Layered entry barrels (`framework/*.mt`):** `5` (`Core.mt`, `Api.mt`, `Mvc.mt`, `Microservice.mt`, `Web.mt`)
 - **Framework subsystems (`framework/*/`):** `16` (`Auth`, `Cache`, `Console`, `Database`, `Events`, `Filesystem`, `Foundation`, `Http`, `Log`, `Mail`, `Microservice`, `Queue`, `Session`, `Testing`, `View`, `WebSocket`)
 - **Configuration namespaces (`config/*.mt`):** `14` (`13` core namespaces loaded by `Config.mt` + `1` opt-in `microservices.mt`)
-- **Automated test suites (`tests/test_*.mt`):** `32` (`25` core/regression suites + `7` v2.0 suites including concurrency & security audit regressions)
+- **Automated test suites (`tests/test_*.mt`):** `33` (`25` core/regression suites + `8` v2.0 suites including concurrency, security, and Round-2 hardening regressions)
 - **Magic CLI commands (`framework/Console/ConsoleKernel.mt`):** `40` registered commands (`+ help`)
 - **Runnable examples (`examples/*/`):** `2` (`examples/task-api/main.mt`, `examples/microservice-demo/main.mt`)
 

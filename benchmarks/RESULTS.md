@@ -4,20 +4,20 @@
 
 ## v2.0 vs v1.1.1 Measured Results (Same Host, Spid3r v1.5.6 VM)
 
-| Benchmark | v1.1.1 Baseline (VM) | v2.0.0 Hardened (VM, 2026-12-04) | Perf Gate Floor |
+| Benchmark | v1.1.1 Baseline (VM) | v2.0.0 Hardened (VM, 2026-12-04 R2) | Perf Gate Floor |
 |---|---:|---:|---:|
-| Route matching (200 routes, `:param` capture) | 181,818 ops/sec (11 ms) | **222,222 ops/sec** (9 ms) | `>= 20,000` (PASS) |
-| Query compilation (4 clauses + `whereIn` + `orderBy`) | 28,301 ops/sec (106 ms) | **45,454 ops/sec** (66 ms) | `>= 4,000` (PASS) |
-| JSON write+parse round-trip (nested) | 1,000,000 ops/sec (2 ms) | **666,666 ops/sec** (3 ms) | `>= 60,000` (PASS) |
-| SpiderBD template render (interpolation + loop) | 11,111 ops/sec (180 ms) | **39,215 ops/sec** (51 ms) | `>= 1,500` (PASS) |
-| SQLite single `INSERT` ×200 (pooled WAL) | 20,000 ops/sec (10 ms) | **16,666 ops/sec** (12 ms) | — |
+| Route matching (200 routes, `:param` capture) | 181,818 ops/sec (11 ms) | **200,000 ops/sec** (10 ms) | `>= 50,000` (PASS) |
+| Query compilation (4 clauses + `whereIn` + `orderBy`) | 28,301 ops/sec (106 ms) | **55,555 ops/sec** (54 ms) | `>= 10,000` (PASS) |
+| JSON write+parse round-trip (nested) | 1,000,000 ops/sec (2 ms) | **1,000,000 ops/sec** (2 ms) | `>= 60,000` (PASS) |
+| SpiderBD template render (interpolation + loop) | 11,111 ops/sec (180 ms) | **47,619 ops/sec** (42 ms) | `>= 8,000` (PASS) |
+| SQLite single `INSERT` ×200 (pooled WAL) | 20,000 ops/sec (10 ms) | **22,222 ops/sec** (9 ms) | — |
 | SQLite bulk `insertMany` ×200 *(new in v2.0)* | *(not available)* | **200,000 rows/sec** (1 ms) | — |
-| SQLite `SELECT` ×300 (`WHERE >`, 200 rows, pooled WAL) | 6,122 ops/sec (49 ms) | **4,687 ops/sec** (64 ms) | `>= 800` (PASS) |
-| SQLite `UPDATE` ×200 (by pk, pooled WAL) | 33,333 ops/sec (6 ms) | **16,666 ops/sec** (12 ms) | — |
-| `core_app` full `GET /health` lifecycle *(new in v2.0)* | — | **43,478 ops/sec** (46 ms) | — |
-| `ModuleBus` local in-process call *(new in v2.0)* | — | **238,095 ops/sec** (21 ms) | — |
+| SQLite `SELECT` ×300 (`WHERE >`, 200 rows, pooled WAL) | 6,122 ops/sec (49 ms) | **5,882 ops/sec** (51 ms) | `>= 1,500` (PASS) |
+| SQLite `UPDATE` ×200 (by pk, pooled WAL) | 33,333 ops/sec (6 ms) | **28,571 ops/sec** (7 ms) | — |
+| `core_app` full `GET /health` lifecycle *(new in v2.0)* | — | **54,054 ops/sec** (37 ms) | — |
+| `ModuleBus` local in-process call *(new in v2.0)* | — | **294,117 ops/sec** (17 ms) | — |
 
-> **Note on concurrency hardening overhead:** Pooling SQLite connections and mutex-guarding `_valid_sql_idents` adds ~2–15 ms across 200–300 tight single-statement loops in exchange for full multi-worker transaction isolation (zero interleaving) and thread-safe identifier/query caching. Bulk `insertMany` remains **200,000 rows/sec (1 ms)** and `core_app GET /health` increased to **43,478 ops/sec (46 ms)** after moving static/404 fast-paths ahead of DB auth.
+> **Round-2 optimization notes:** Version-keyed lock-free Config snapshots (`Response`, `Auth`, `Session`, `RequestSecurity`, `Connection`), bounded `ConnectionPool` backpressure (`pool_size = 8` for SQLite WAL), O(1) K-candidate LRU eviction (`QueryExtras`, `CacheMemory`), and mutex-safe `BD` template caching restored SpiderBD rendering to **47,619 ops/sec (42 ms)**, lifted `core_app GET /health` to **54,054 ops/sec (37 ms)**, and raised all 5 `--gate` floors to catch real regressions.
 
 ## Key v2.0 Engineering Optimizations
 

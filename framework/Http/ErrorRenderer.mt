@@ -6,10 +6,10 @@
 import "framework/Http/Response";
 import "framework/View/BD";
 import "framework/Http/HttpException";
-import "framework/Foundation/Config";
+import "framework/Http/RequestSecurity";
 
 fn wants_json_error(req: any) -> bool {
-    let api_pfx = string(Config.get("http.api_prefix", "/api/"));
+    let api_pfx = resolve_api_prefix();
     if api_pfx != "" and req.path.starts_with(api_pfx) {
         return true;
     }

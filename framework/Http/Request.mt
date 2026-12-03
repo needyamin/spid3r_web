@@ -4,6 +4,7 @@
 import "http";
 import "framework/Http/Validator";
 import "framework/Http/RequestParser";
+import "framework/Http/RequestSecurity";
 import "framework/Http/Response";
 import "framework/Http/HttpException";
 import "framework/Foundation/Config";
@@ -290,7 +291,7 @@ public class Request {
 
     public fn wants_json(self) -> bool {
         let accept = string(self.header("accept", "")).lower();
-        let api_pfx = string(Config.get("http.api_prefix", "/api/"));
+        let api_pfx = resolve_api_prefix();
         return (api_pfx != "" and self.path.starts_with(api_pfx)) or accept.contains("application/json") or self.is_json();
     }
 

@@ -5,7 +5,8 @@
 
 import "framework/Http/Response";
 import {
-    Config
+    Config,
+    is_production
 }
 from "framework/Foundation/Config";
 import "TemplateEvaluator";
@@ -23,6 +24,7 @@ public class BD {
     public let path_cache;
     public let shared_data;
     public let cache_forever;
+    private let cache_lock;
 
     fn new (views_path: string = "resources/views") {
         self.views_path = views_path;
@@ -34,26 +36,50 @@ public class BD {
         };
         self.shared_data = {
         };
-        self.cache_forever = env("SPID3R_VIEW_CACHE").unwrap_or("").trim() == "1";
+        let env_vc = env("SPID3R_VIEW_CACHE").unwrap_or("").trim();
+        self.cache_forever = if env_vc != "" {
+            env_vc == "1" or env_vc.lower() == "true"
+        } else {
+            is_production()
+        };
+        self.cache_lock = mutex(true);
     }
 
     public fn share(self, key: string, value: any) -> BD {
-        self.shared_data[key] = value;
+        let _g = self.cache_lock.lock();
+        try {
+            self.shared_data[key] = value;
+        } finally {
+            self.cache_lock.unlock();
+        }
         return self;
     }
 
     public fn clear_cache(self) {
-        self.template_cache = {
-        };
-        self.compiled_cache = {
-        };
-        self.path_cache = {
-        };
+        let _g = self.cache_lock.lock();
+        try {
+            self.template_cache = {
+            };
+            self.compiled_cache = {
+            };
+            self.path_cache = {
+            };
+        } finally {
+            self.cache_lock.unlock();
+        }
+    }
+
+    public fn store_compiled(self, file_path: string, entry: map) {
+        let _g = self.cache_lock.lock();
+        try {
+            self.compiled_cache[file_path] = entry;
+        } finally {
+            self.cache_lock.unlock();
+        }
     }
 
     public fn load_template(self, file_path: string) -> any {
-        let use_cache = self.cache_forever or env("SPID3R_VIEW_CACHE").unwrap_or("").trim() == "1";
-        if use_cache and self.template_cache.has(file_path) {
+        if self.cache_forever and self.template_cache.has(file_path) {
             return self.template_cache[file_path];
         }
         let res = read_file(file_path);
@@ -61,8 +87,13 @@ public class BD {
             return null;
         }
         let content = res.unwrap();
-        if use_cache {
-            self.template_cache[file_path] = content;
+        if self.cache_forever {
+            let _g = self.cache_lock.lock();
+            try {
+                self.template_cache[file_path] = content;
+            } finally {
+                self.cache_lock.unlock();
+            }
         }
         return content;
     }
@@ -89,7 +120,12 @@ public class BD {
         }
         for p in candidates {
             if file_exists(p) {
-                self.path_cache[view_name] = p;
+                let _g = self.cache_lock.lock();
+                try {
+                    self.path_cache[view_name] = p;
+                } finally {
+                    self.cache_lock.unlock();
+                }
                 return p;
             }
         }
@@ -120,7 +156,12 @@ public class BD {
     public fn render(self, view_name: string, data: any = null) -> string {
         let base_data = self.prepare_data(data);
         let file_path = self.resolve_view_path(view_name);
-        let ast = compile_view_ast(self, file_path, self.cache_forever);
+        let ast = null;
+        if self.cache_forever and self.compiled_cache.has(file_path) {
+            ast = self.compiled_cache[file_path]["ast"];
+        } else {
+            ast = compile_view_ast(self, file_path, self.cache_forever);
+        }
         if ast == null {
             let cur_dir = cwd().unwrap_or(".");
             throw "BD Error: View '{view_name}' not found at '{file_path}' (cwd: {cur_dir})";

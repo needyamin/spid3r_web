@@ -7,6 +7,7 @@ import "Connection";
 import "ServerConnections";
 import "ConnectionPool";
 import "QueryBuilder";
+import "TransactionHelpers";
 import "framework/Foundation/Env";
 import "framework/Foundation/Config";
 
@@ -82,6 +83,7 @@ public class DatabaseManager {
     public let conn_config;
     public let tx_depth;
     public let is_scoped;
+    public let tx_touched;
     private let tx_lock;
     private let init_lock;
     private let mem_lock;
@@ -105,6 +107,7 @@ public class DatabaseManager {
         self.db_handle = null;
         self.tx_depth = 0;
         self.is_scoped = false;
+        self.tx_touched = false;
         self.tx_lock = mutex(true);
         self.init_lock = mutex(true);
         self.mem_lock = mutex(true);
@@ -121,6 +124,10 @@ public class DatabaseManager {
         tx.db_handle = conn;
         tx.tx_depth = 1;
         tx.is_scoped = true;
+        tx.tx_touched = false;
+        for (nk, nm) in self.named_managers {
+            tx.named_managers[nk] = nm;
+        }
         return tx;
     }
 
@@ -201,19 +208,25 @@ public class DatabaseManager {
             return self.pool;
         }
         let _g = self.init_lock.lock();
-        if self.pool == null {
-            let mgr = self;
-            let default_sz = 4;
-            let max_sz = int(
-                Config.get("database.connections." + self.driver + ".pool_size", default_sz)
-            );
-            self.pool = new ConnectionPool(fn() {
-                return mgr.create_connection();
-            }, max_sz);
+        try {
+            if self.pool == null {
+                let mgr = self;
+                let default_sz = if self.driver == "sqlite" {
+                    8
+                } else {
+                    4
+                };
+                let max_sz = int(
+                    Config.get("database.connections." + self.driver + ".pool_size", default_sz)
+                );
+                self.pool = new ConnectionPool(fn() {
+                    return mgr.create_connection();
+                }, max_sz);
+            }
+            return self.pool;
+        } finally {
+            self.init_lock.unlock();
         }
-        let p = self.pool;
-        self.init_lock.unlock();
-        return p;
     }
 
     public fn pool_stats(self) -> map {
@@ -254,15 +267,21 @@ public class DatabaseManager {
             return self.db_handle;
         }
         let _g = self.init_lock.lock();
-        if self.db_handle == null {
-            self.db_handle = self.create_connection();
+        try {
+            if self.db_handle == null {
+                self.db_handle = self.create_connection();
+            }
+            return self.db_handle;
+        } finally {
+            self.init_lock.unlock();
         }
-        let h = self.db_handle;
-        self.init_lock.unlock();
-        return h;
     }
 
     private fn with_active_conn(self, op: any) -> any {
+        if self.is_scoped {
+            self.tx_touched = true;
+            return op(self.db_handle);
+        }
         if self.is_poolable() and self.tx_depth == 0 {
             let p = self.ensure_pool();
             let conn = p.acquire();
@@ -272,7 +291,7 @@ public class DatabaseManager {
                 p.release(conn);
             }
         }
-        if not self.is_scoped and self.tx_depth == 0 {
+        if self.tx_depth == 0 {
             let _mg = self.mem_lock.lock();
             try {
                 return op(self.connection());
@@ -317,87 +336,20 @@ public class DatabaseManager {
     }
 
     public fn table(self, table_name: string) -> QueryBuilder {
+        if self.is_scoped {
+            self.tx_touched = true;
+        }
         return new QueryBuilder(table_name, self);
-    }
-
-    private fn is_arity_err(self, err: any) -> bool {
-        let _ = self;
-        let msg = string(err).lower();
-        return msg.contains("argument") or msg.contains("arity") or msg.contains("parameter");
-    }
-
-    private fn run_scoped_savepoint(self, callback: any) -> any {
-        let sp = "sp_tx_" + string(self.tx_depth);
-        let conn = self.db_handle;
-        self.tx_depth = self.tx_depth + 1;
-        conn.exec("SAVEPOINT " + sp);
-        try {
-            let out = null;
-            try {
-                out = callback(self);
-            } catch (e1) {
-                if self.is_arity_err(e1) {
-                    out = callback();
-                } else {
-                    throw e1;
-                }
-            }
-            conn.exec("RELEASE SAVEPOINT " + sp);
-            self.tx_depth = self.tx_depth - 1;
-            return out;
-        } catch (e) {
-            try {
-                conn.exec("ROLLBACK TO SAVEPOINT " + sp);
-                conn.exec("RELEASE SAVEPOINT " + sp);
-            } catch (_rb) {
-            }
-            self.tx_depth = self.tx_depth - 1;
-            throw e;
-        }
-    }
-
-    private fn run_legacy_transaction(self, callback: any) -> any {
-        let _g = self.tx_lock.lock();
-        self.tx_depth = 1;
-        let conn = null;
-        try {
-            conn = self.connection();
-            conn.set_in_transaction(true);
-            conn.exec(conn.begin_sql());
-        } catch (begin_err) {
-            if conn != null {
-                conn.set_in_transaction(false);
-            }
-            self.tx_depth = 0;
-            self.tx_lock.unlock();
-            throw begin_err;
-        }
-        try {
-            let result = callback();
-            conn.exec(conn.commit_sql());
-            conn.set_in_transaction(false);
-            self.tx_depth = 0;
-            self.tx_lock.unlock();
-            return result;
-        } catch (e) {
-            try {
-                conn.exec(conn.rollback_sql());
-            } catch (_rb_err) {
-            }
-            conn.set_in_transaction(false);
-            self.tx_depth = 0;
-            self.tx_lock.unlock();
-            throw e;
-        }
     }
 
     // Run callback inside an isolated transaction.
     // Preferred (concurrency-safe): `DB.transaction(fn(tx) { tx.table(...).insert(...); })`
     // checks out a dedicated pooled connection with zero interleaving across workers.
-    // Legacy 0-arg `DB.transaction(fn() { DB.table(...).insert(...); })` remains supported.
+    // Legacy 0-arg `DB.transaction(fn() { DB.table(...).insert(...); })` remains supported
+    // for single-threaded scripts/tests (deprecated under multi-worker load).
     public fn transaction(self, callback: any) -> any {
         if self.is_scoped {
-            return self.run_scoped_savepoint(callback);
+            return run_scoped_savepoint_tx(self, callback);
         }
         if self.tx_depth > 0 {
             return callback();
@@ -414,7 +366,7 @@ public class DatabaseManager {
                 try {
                     result = callback(tx);
                 } catch (cb_err) {
-                    if self.is_arity_err(cb_err) {
+                    if not tx.tx_touched and is_tx_arity_mismatch(cb_err) {
                         fallback_legacy = true;
                         try {
                             conn.exec(conn.rollback_sql());
@@ -432,18 +384,17 @@ public class DatabaseManager {
                     conn.exec(conn.rollback_sql());
                 } catch (_rb_err) {
                 }
+                throw e;
+            } finally {
                 conn.set_in_transaction(false);
                 p.release(conn);
-                throw e;
             }
-            conn.set_in_transaction(false);
-            p.release(conn);
             if fallback_legacy {
-                return self.run_legacy_transaction(callback);
+                return run_legacy_tx(self, self.tx_lock, callback);
             }
             return result;
         }
-        return self.run_legacy_transaction(callback);
+        return run_legacy_tx(self, self.tx_lock, callback);
     }
 
     public fn checkpoint(self) {

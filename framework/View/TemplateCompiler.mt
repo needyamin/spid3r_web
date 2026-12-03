@@ -482,9 +482,9 @@ public fn compile_view_ast(bd: any, file_path: string, skip_stat: bool = false) 
 
     let lines = output.split("\n");
     let ast = compile_lines_to_ast(lines);
-    bd.compiled_cache[file_path] = {
+    bd.store_compiled(file_path, {
         "mtime": cur_mtime, "lines": lines, "ast": ast
-    };
+    });
     return ast;
 }
 

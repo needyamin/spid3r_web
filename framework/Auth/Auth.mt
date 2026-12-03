@@ -8,6 +8,35 @@ import "framework/Foundation/Config";
 import "framework/Cache/Cache";
 import "framework/Log/Log";
 
+// Version-keyed auth/session config snapshot — eliminates per-request cfg_lock hits.
+let _auth_cfg_lock = mutex(true);
+let _auth_cfg_snap = {
+    "ver": -1,
+    "sessions_table": "sessions",
+    "session_lifetime": 86_400,
+    "touch_interval": 60
+};
+
+fn auth_cfg_snapshot() -> map {
+    let cur = Config.version;
+    if _auth_cfg_snap["ver"] == cur {
+        return _auth_cfg_snap;
+    }
+    let tbl = string(Config.get("session.table", "sessions"));
+    let life = int(Config.get("session.lifetime", 86_400));
+    let touch = int(Config.get("session.touch_interval", 60));
+    let _g = _auth_cfg_lock.lock();
+    try {
+        _auth_cfg_snap["sessions_table"] = tbl;
+        _auth_cfg_snap["session_lifetime"] = life;
+        _auth_cfg_snap["touch_interval"] = touch;
+        _auth_cfg_snap["ver"] = cur;
+    } finally {
+        _auth_cfg_lock.unlock();
+    }
+    return _auth_cfg_snap;
+}
+
 /// Request-scoped authentication and CSRF manager supporting DB sessions and stateless Bearer JWTs.
 public class AuthManager {
     public let current_user;
@@ -191,7 +220,7 @@ public class AuthManager {
                     self.csrf_token = session_payload;
                 }
                 // Sliding expiration: throttle DB writes to touch_interval seconds (default 60s)
-                let touch_interval = int(Config.get("session.touch_interval", 60));
+                let touch_interval = int(auth_cfg_snapshot()["touch_interval"]);
                 if touch_interval <= 0 or (now - last_act) >= touch_interval {
                     try {
                         DB.statement(
@@ -257,14 +286,14 @@ public class AuthManager {
 
     private fn sessions_table(self) -> string {
         return self.safe_identifier(
-            string(Config.get("session.table", "sessions")),
+            string(auth_cfg_snapshot()["sessions_table"]),
             "sessions"
         );
     }
 
     private fn session_lifetime(self) -> int {
         let _ = self;
-        return int(Config.get("session.lifetime", 86_400));
+        return int(auth_cfg_snapshot()["session_lifetime"]);
     }
 
     public fn clear(self) {

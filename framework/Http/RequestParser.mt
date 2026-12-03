@@ -4,6 +4,7 @@
 import "framework/Foundation/Config";
 import "framework/Filesystem/Storage";
 import "framework/Http/HttpException";
+import "framework/Http/RequestSecurity";
 
 public fn parse_cookies_into(cookie_header: string, cookies_map: map) {
     let pairs = cookie_header.split(";");
@@ -316,11 +317,20 @@ public fn resolve_client_ip(headers: map, raw: any) -> string {
     if is_trusted_proxy(peer) {
         if headers.has("x-forwarded-for") {
             let parts = string(headers["x-forwarded-for"]).split(",");
-            if parts.len() > 0 {
-                let first = strip_ip_port(parts[0]);
-                if first != "" {
-                    return first;
+            let idx = parts.len() - 1;
+            let rightmost_valid = "";
+            while idx >= 0 {
+                let hop = strip_ip_port(parts[idx]);
+                if hop != "" {
+                    rightmost_valid = hop;
+                    if not is_trusted_proxy(hop) {
+                        return hop;
+                    }
                 }
+                idx -= 1;
+            }
+            if rightmost_valid != "" {
+                return rightmost_valid;
             }
         }
         if headers.has("x-real-ip") {
@@ -330,10 +340,11 @@ public fn resolve_client_ip(headers: map, raw: any) -> string {
             }
         }
     }
-    if peer != "" {
-        return peer;
-    }
-    return "unknown";
+    return if peer != "" {
+        peer
+    } else {
+        "unknown"
+    };
 }
 
 public fn resolve_request_scheme(headers: map, raw: any) -> string {
@@ -367,13 +378,13 @@ public fn resolve_request_host(headers: map, raw: any) -> string {
 public fn resolve_request_id(headers: map, data: map) -> string {
     if headers.has("x-request-id") {
         let rid = string(headers["x-request-id"]).trim();
-        if rid != "" {
+        if is_valid_request_id(rid) {
             return rid;
         }
     }
     if headers.has("x-correlation-id") {
         let cid = string(headers["x-correlation-id"]).trim();
-        if cid != "" {
+        if is_valid_request_id(cid) {
             return cid;
         }
     }

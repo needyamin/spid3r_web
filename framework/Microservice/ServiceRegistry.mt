@@ -65,23 +65,36 @@ public class ServiceRegistry {
     }
 
     private fn write_heartbeat(self, key: string, url: string) {
-        let data = {
-        };
-        if file_exists(self.heartbeat_file) {
-            let r = read_file(self.heartbeat_file);
-            if r.is_ok() {
-                let p = json_parse(string(r.unwrap()));
-                if type_of(p) == "result" and p.is_ok() and type_of(p.unwrap()) == "map" {
-                    data = p.unwrap();
-                } elif type_of(p) == "map" {
-                    data = p;
+        let _g = self.lock.lock();
+        try {
+            let data = {
+            };
+            if file_exists(self.heartbeat_file) {
+                let r = read_file(self.heartbeat_file);
+                if r.is_ok() {
+                    let p = json_parse(string(r.unwrap()));
+                    if type_of(p) == "result" and p.is_ok() and type_of(p.unwrap()) == "map" {
+                        data = p.unwrap();
+                    } elif type_of(p) == "map" {
+                        data = p;
+                    }
                 }
             }
+            data[key] = {
+                "url": url, "ts": int(unix_time())
+            };
+            let rnd = hex_encode(random_bytes(6).unwrap());
+            let tmp = self.heartbeat_file + ".tmp." + rnd;
+            let wr = write_file(tmp, json_write(data));
+            if wr.is_ok() {
+                let mv = rename(tmp, self.heartbeat_file);
+                if mv.is_err() and file_exists(tmp) {
+                    let _ = file_delete(tmp);
+                }
+            }
+        } finally {
+            self.lock.unlock();
         }
-        data[key] = {
-            "url": url, "ts": int(unix_time())
-        };
-        let _ = write_file(self.heartbeat_file, json_write(data));
     }
 
     private fn resolve_from_heartbeat(self, key: string) -> string {

@@ -70,7 +70,12 @@ let Post = model("posts", {
 let p = Post.create({"title": "Hello", "body": "World", "published": true});
 ```
 
-When `fillable` is empty, `Model` still blocks sensitive privilege columns (`id`, `role`, `roles`, `is_admin`, `admin`, `permissions`, `password_hash`, `remember_token`) by default. Set `strict_mass_assignment: true` in `config/database.mt` to require an explicit `fillable` list on every model.
+**`fillable` vs `guarded` precedence:**
+- Explicit assignments via `model.set("password_hash", hash); model.save();` **always persist** — `save()` never silently drops explicitly set attributes.
+- Mass-assignment methods (`fill()`, `update()`, `ModelRepository.create()`) enforce `is_mass_assignable()`:
+  - When `fillable` is non-empty, `fillable` acts as an explicit allowlist (Laravel/Eloquent convention).
+  - When `fillable` is empty, `Model` blocks default `guarded` privilege columns (`id`, `role`, `roles`, `is_admin`, `admin`, `is_superuser`, `is_staff`, `permissions`, `password_hash`, `remember_token`, `api_token`).
+  - Set `strict_mass_assignment: true` in `config/database.mt` to require an explicit non-empty `fillable` list on every model.
 
 ---
 
@@ -87,11 +92,14 @@ if Auth.attempt(email, password) {
 }
 ```
 
+- `req.session().regenerate()` rotates the cache-backed session ID and invalidates the old session key (note: DB-backed auth sessions rotate both session token and CSRF token via `Auth.login()`).
 - `Auth.attempt()` enforces configurable failed-login throttling (`config/auth.mt` → `throttle.max_attempts`, `decay_seconds`) and logs failed attempts via `Log.warn` without exposing passwords.
 - Authenticated DB session `last_activity` writes are throttled by `config/session.mt` → `touch_interval` (default `60` seconds).
 - Cookie names are configured in `config/session.mt`: `cookie` (`spid3r_session`) for DB auth sessions and `store_cookie` (`spid3r_sid`) for cache-backed flash/session storage.
 
 ### Stateless JWT Verification
+
+> **Note:** `Jwt.verify()` and `Jwt.verify_result()` require an `exp` claim by default (`require_exp = true`) and validate `nbf` whenever present. Pass `require_exp: false` explicitly only for legacy non-expiring tokens.
 
 ```php
 let token = Jwt.sign({"sub": 42, "role": "editor"}, 3600);

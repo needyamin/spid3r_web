@@ -39,13 +39,18 @@ public fn hsts_header_value() -> string {
 
 fn ensure_hdr_cache() -> map {
     let cur_ver = Config.version;
-    let _g = _hdr_cache_lock.lock();
+    // Fast lock-free double-checked hit path: html_base is published before ver.
     if _hdr_cache["ver"] == cur_ver and _hdr_cache["html_base"] != null {
-        let hit = _hdr_cache["html_base"];
-        _hdr_cache_lock.unlock();
-        return hit;
+        return _hdr_cache["html_base"];
     }
-    _hdr_cache_lock.unlock();
+    let _g = _hdr_cache_lock.lock();
+    try {
+        if _hdr_cache["ver"] == cur_ver and _hdr_cache["html_base"] != null {
+            return _hdr_cache["html_base"];
+        }
+    } finally {
+        _hdr_cache_lock.unlock();
+    }
 
     let headers = {
         "content-type": "text/html; charset=utf-8",
@@ -70,11 +75,14 @@ fn ensure_hdr_cache() -> map {
         headers["strict-transport-security"] = hsts_val;
     }
     let _g2 = _hdr_cache_lock.lock();
-    _hdr_cache["ver"] = cur_ver;
-    _hdr_cache["html_base"] = headers;
-    _hdr_cache["hsts_on"] = hsts_on;
-    _hdr_cache["hsts_val"] = hsts_val;
-    _hdr_cache_lock.unlock();
+    try {
+        _hdr_cache["html_base"] = headers;
+        _hdr_cache["hsts_on"] = hsts_on;
+        _hdr_cache["hsts_val"] = hsts_val;
+        _hdr_cache["ver"] = cur_ver;
+    } finally {
+        _hdr_cache_lock.unlock();
+    }
     return headers;
 }
 

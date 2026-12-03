@@ -54,7 +54,8 @@ public class ServiceClient {
         self.http = new HttpClient({
             "retries": self.retries,
             "retry_backoff_ms": self.retry_backoff_ms,
-            "circuit_threshold": self.circuit_threshold
+            "circuit_threshold": self.circuit_threshold,
+            "follow_redirects": false
         });
     }
 
@@ -101,14 +102,11 @@ public class ServiceClient {
         }
 
         if self.auth_mode == "hmac" {
-            let sign_path = norm_path;
-            if sign_path.contains("?") {
-                sign_path = sign_path.split("?")[0];
-            }
+            let sign_target = canonicalize_service_target(norm_path, null);
             let signed = sign_service_headers(
                 self.caller_name,
                 method,
-                sign_path,
+                sign_target,
                 body_str,
                 self.secret
             );
