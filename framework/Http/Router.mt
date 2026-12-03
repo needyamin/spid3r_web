@@ -90,6 +90,7 @@ public class Router {
     private let static_flat;
     private let dynamic_by_len;
     private let wildcard_routes;
+    private let registered_methods;
     private let named_routes;
     private let group_prefix;
     private let group_name_prefix;
@@ -121,6 +122,8 @@ public class Router {
         self.dynamic_by_len = {
         };
         self.wildcard_routes = {
+        };
+        self.registered_methods = {
         };
         self.named_routes = {
         };
@@ -210,6 +213,7 @@ public class Router {
             entry.meta[mk] = mv;
         }
         self.routes_list.push(entry);
+        self.registered_methods[m] = true;
 
         if entry.is_static {
             let key = m + " " + full_path;
@@ -439,16 +443,13 @@ public class Router {
         if target_path.len() > 1 and target_path.ends_with("/") {
             target_path = target_path.slice(0, target_path.len() - 1);
         }
-        let found = [];
-        let seen = {
-        };
-        for route in self.routes_list {
-            if not seen.has(route.method) and match_path(route.path, target_path) != null {
-                seen[route.method] = true;
-                found.push(route.method);
-            }
-        }
-        return found;
+        return find_allowed_methods(
+            self.registered_methods,
+            self.static_flat,
+            self.dynamic_by_len,
+            self.wildcard_routes,
+            target_path
+        );
     }
 
     /// Zero-exception arity-cached dispatch for a `RouteEntry`.

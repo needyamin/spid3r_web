@@ -139,24 +139,31 @@ public fn match_path(pattern: string, actual: string) -> any {
     return match_segments(p_parts, a_parts);
 }
 
+fn match_candidate_list(cands: list, a_parts: list) -> any {
+    let i = 0;
+    let n = cands.len();
+    while i < n {
+        let route = cands[i];
+        let params = match_entry_segments(route.seg_kinds, route.seg_names, a_parts);
+        if params != null {
+            return {
+                "route": route, "params": params
+            };
+        }
+        i += 1;
+    }
+    return null;
+}
+
 public fn match_dynamic_bucket(bucket: map, a_parts: list) -> any {
     let a_len = a_parts.len();
     if a_len > 2 {
         let s12 = a_parts[1] + "/" + a_parts[2];
         let sec = bucket["second_seg"];
         if sec.has(s12) {
-            let c2 = sec[s12];
-            let k = 0;
-            let kn = c2.len();
-            while k < kn {
-                let r2 = c2[k];
-                let p2 = match_entry_segments(r2.seg_kinds, r2.seg_names, a_parts);
-                if p2 != null {
-                    return {
-                        "route": r2, "params": p2
-                    };
-                }
-                k += 1;
+            let hit2 = match_candidate_list(sec[s12], a_parts);
+            if hit2 != null {
+                return hit2;
             }
         }
     }
@@ -164,35 +171,13 @@ public fn match_dynamic_bucket(bucket: map, a_parts: list) -> any {
         let s1 = a_parts[1];
         let fst = bucket["first_seg"];
         if fst.has(s1) {
-            let c1 = fst[s1];
-            let i = 0;
-            let n = c1.len();
-            while i < n {
-                let route = c1[i];
-                let params = match_entry_segments(route.seg_kinds, route.seg_names, a_parts);
-                if params != null {
-                    return {
-                        "route": route, "params": params
-                    };
-                }
-                i += 1;
+            let hit1 = match_candidate_list(fst[s1], a_parts);
+            if hit1 != null {
+                return hit1;
             }
         }
     }
-    let pf = bucket["param_first"];
-    let j = 0;
-    let jn = pf.len();
-    while j < jn {
-        let route_pf = pf[j];
-        let params_pf = match_entry_segments(route_pf.seg_kinds, route_pf.seg_names, a_parts);
-        if params_pf != null {
-            return {
-                "route": route_pf, "params": params_pf
-            };
-        }
-        j += 1;
-    }
-    return null;
+    return match_candidate_list(bucket["param_first"], a_parts);
 }
 
 public fn match_wildcard_list(w_list: list, a_parts: list) -> any {
@@ -433,6 +418,46 @@ public fn parse_route_segments(segments: list) -> map {
         "is_static": is_static,
         "has_wildcard": has_wildcard
     };
+}
+
+/// O(1)-per-method allowed-methods lookup using static_flat, dynamic buckets, and wildcard lists (no routes_list scan).
+public fn find_allowed_methods(
+    registered_methods: map,
+    static_flat: map,
+    dynamic_by_len: map,
+    wildcard_routes: map,
+    target_path: string
+) -> list {
+    let found = [];
+    let a_parts = null;
+    let seg_key = "";
+    for (m, _flag) in registered_methods {
+        if static_flat.has(m + " " + target_path) {
+            found.push(m);
+            continue;
+        }
+        if dynamic_by_len.has(m) {
+            if a_parts == null {
+                a_parts = target_path.split("/");
+                seg_key = string(a_parts.len());
+            }
+            let m_dyn = dynamic_by_len[m];
+            if m_dyn.has(seg_key) and match_dynamic_bucket(m_dyn[seg_key], a_parts) != null {
+                found.push(m);
+                continue;
+            }
+        }
+        if wildcard_routes.has(m) {
+            if a_parts == null {
+                a_parts = target_path.split("/");
+                seg_key = string(a_parts.len());
+            }
+            if match_wildcard_list(wildcard_routes[m], a_parts) != null {
+                found.push(m);
+            }
+        }
+    }
+    return found;
 }
 
 public fn dispatch_route_entry(entry: any, req: any) -> any {

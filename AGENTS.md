@@ -59,6 +59,7 @@ Violating any of these Spid3r v1.5.6 runtime rules causes subtle compile errors,
 5. **Map Safety, Shared Concurrency & LLVM AOT Rules:**
    - Always guard map reads with `m.has(k)` (or `map_get(m, k, default)`) before `m[k]`.
    - Guard any shared mutable state across HTTP worker threads (`serve_listener` pool) with Spid3r's native `mutex()` (note: `mutex()` is **non-reentrant**; never double-lock on the same thread).
+   - **Shared-State & Memoization Cache Invariant:** Every check-then-act or read-modify-write on module-level state must acquire its protecting lock. Write-once memoization caches may be pre-warmed at boot instead of locked only if no runtime path (including `Config.set`/`load` hot-reload) can invalidate them; Config-derived caches are mutex-guarded or hot-reload-disabled.
    - Under concurrent HTTP traffic, always use the scoped 1-arg transaction API `DB.transaction(fn(tx) { tx.table(...).insert(...); })` for isolated pooled connections.
    - Use `req.session().regenerate()` on auth/privilege transitions, and `Jwt.verify_result()` when callers need explicit failure reasons (`missing_exp`, `expired`, `not_yet_valid`, `invalid_signature`).
    - Avoid `super()` in class hierarchies for LLVM-23 AOT compatibility.

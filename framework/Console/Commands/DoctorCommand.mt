@@ -5,6 +5,7 @@
 import "framework/Foundation/Config";
 import "framework/Foundation/ConfigValidator";
 import "framework/Foundation/RuntimeVersion";
+import "framework/Foundation/Server";
 import "framework/Database/DB";
 import "framework/Console/TestRunner";
 
@@ -244,16 +245,46 @@ public class DoctorCommand {
             self.rec(stats, "pass", "security policy", "basedir='{bd}', disable='{dis_mods}'");
         }
 
-        // 5b. HTTP DoS & timeout limits
-        let max_b = int(Config.get("http.max_body_bytes", 0));
-        let max_h = int(Config.get("http.max_headers", 0));
-        let t_ms = int(Config.get("http.timeout_ms", 0));
-        let ka_ms = int(Config.get("http.keepalive_ms", 0));
-        if max_b > 0 and max_h > 0 and t_ms > 0 and ka_ms > 0 {
+        // 5b. Network guardrails (effective layered limits after env/ini/config resolution)
+        let srv_opts = build_server_opts(null, false);
+        let max_b = if srv_opts.has("max_body_bytes") {
+            int(srv_opts["max_body_bytes"])
+        } else {
+            0
+        };
+        let max_h = if srv_opts.has("max_headers") {
+            int(srv_opts["max_headers"])
+        } else {
+            0
+        };
+        let t_ms = if srv_opts.has("timeout_ms") {
+            int(srv_opts["timeout_ms"])
+        } else {
+            0
+        };
+        let ka_ms = if srv_opts.has("idle_timeout_ms") {
+            int(srv_opts["idle_timeout_ms"])
+        } else {
+            0
+        };
+        let zero_keys = [];
+        if max_b <= 0 {
+            zero_keys.push("http.max_body_bytes/SPID3R_NET_MAX_BODY");
+        }
+        if max_h <= 0 {
+            zero_keys.push("http.max_headers/SPID3R_NET_MAX_HEADERS");
+        }
+        if t_ms <= 0 {
+            zero_keys.push("http.timeout_ms/SPID3R_NET_TIMEOUT_MS");
+        }
+        if ka_ms <= 0 {
+            zero_keys.push("http.keepalive_ms/SPID3R_NET_KEEPALIVE_MS");
+        }
+        if zero_keys.len() == 0 {
             self.rec(
                 stats,
                 "pass",
-                "http limits",
+                "network guardrails",
                 "body={max_b}B, headers={max_h}, timeout={t_ms}ms, keepalive={ka_ms}ms"
             );
         } else {
@@ -262,11 +293,12 @@ public class DoctorCommand {
             } else {
                 "warn"
             };
+            let bad = zero_keys.join(", ");
             self.rec(
                 stats,
                 lvl_h,
-                "http limits",
-                "fail-open zero limit detected (body={max_b}, headers={max_h}, timeout={t_ms}, keepalive={ka_ms})"
+                "network guardrails",
+                "fail-open zero limit(s): {bad}"
             );
         }
 
@@ -314,10 +346,25 @@ public class DoctorCommand {
             self.check_posix_perms(stats, root, fix);
         }
 
-        // 8. Database health & sessions table check
+        // 8. Database health, SQLite library path & sessions table check
+        let drv = DB.driver_name();
         if DB.ping() {
-            let drv = DB.driver_name();
-            self.rec(stats, "pass", "database", "{drv} reachable (SELECT 1 ok)");
+            if drv == "sqlite" {
+                let sq_env = env("SPID3R_SQLITE_PATH").unwrap_or("").trim();
+                let sq_src = if sq_env != "" {
+                    "SPID3R_SQLITE_PATH"
+                } else {
+                    "OS/spid3r.ini default"
+                };
+                self.rec(
+                    stats,
+                    "pass",
+                    "database",
+                    "sqlite reachable (db='{DB.db_path}', lib={sq_src})"
+                );
+            } else {
+                self.rec(stats, "pass", "database", "{drv} reachable (SELECT 1 ok)");
+            }
             let sess_tbl = string(Config.get("session.table", "sessions"));
             try {
                 let _sr = DB.select("SELECT 1 FROM {sess_tbl} LIMIT 1", []);
@@ -331,7 +378,16 @@ public class DoctorCommand {
                 );
             }
         } else {
-            self.rec(stats, "fail", "database", "unable to reach configured database");
+            if drv == "sqlite" {
+                self.rec(
+                    stats,
+                    "fail",
+                    "database",
+                    "unable to open SQLite (set SPID3R_SQLITE_PATH or paths.sqlite_path in spid3r.ini; see docs/LANGUAGE.md §8)"
+                );
+            } else {
+                self.rec(stats, "fail", "database", "unable to reach configured {drv} database");
+            }
         }
         DB.close();
 

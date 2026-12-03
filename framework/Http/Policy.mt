@@ -164,7 +164,7 @@ public class ApiKeyMiddleware {
         let fallback_scopes = if default_scopes != null and type_of(default_scopes) == "list" {
             default_scopes
         } else {
-            ["*"]
+            []
         };
         if keys_spec != null and type_of(keys_spec) == "map" {
             for (k, sc) in keys_spec {
@@ -226,7 +226,7 @@ public class ApiKeyMiddleware {
         let scopes = if self.key_scopes.has(matched_key) {
             self.key_scopes[matched_key]
         } else {
-            ["*"]
+            []
         };
         if req.user_data == null {
             req.user_data = {

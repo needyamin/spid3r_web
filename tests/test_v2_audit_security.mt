@@ -258,7 +258,80 @@ fn test_api_key_per_key_scopes() {
         return null;
     });
     assert_true(passed, "per-key ApiKeyMiddleware invoked next");
+
+    // Flat list / unconfigured key must fail closed with empty scopes (403 on ScopeMiddleware)
+    let mw_flat = new ApiKeyMiddleware(["k_unscoped"]);
+    let scope_mw = new ScopeMiddleware(["orders:write"]);
+    let req_flat = new Request({
+        "method": "POST",
+        "path": "/orders",
+        "headers": {
+            "x-api-key": "k_unscoped"
+        }
+        ,
+        "body": ""
+    });
+    let blocked_res = mw_flat.handle(req_flat, fn(r) {
+        check_eq(
+            r.user_data["scopes"].len(),
+            0,
+            "unscoped flat key gets empty scopes (fail-closed)"
+        );
+        return scope_mw.handle(r, fn(_r2) {
+            return send_text("should not run");
+        });
+    });
+    check_eq(
+        blocked_res.status_code,
+        403,
+        "unscoped API key blocked with 403 by ScopeMiddleware"
+    );
     println("  [PASS] test_api_key_per_key_scopes");
+}
+
+fn test_router_o1_allowed_methods() {
+    let r = router();
+    let i = 0;
+    while i < 200 {
+        r.get("/bulk/item/{i}", fn(_req) {
+            return "ok";
+        });
+        i += 1;
+    }
+    r.get("/orders", fn(_req) {
+        return "list";
+    });
+    r.post("/orders", fn(_req) {
+        return "create";
+    });
+    r.put("/orders/:id", fn(_req) {
+        return "update";
+    });
+    r.delete("/orders/:id", fn(_req) {
+        return "del";
+    });
+    r.get("/files/*rest", fn(_req) {
+        return "file";
+    });
+
+    let m_static = r.allowed_methods("/orders");
+    assert_true(
+        m_static.contains("GET") and m_static.contains("POST") and m_static.len() == 2,
+        "O(1) allowed_methods finds static GET+POST"
+    );
+    let m_dyn = r.allowed_methods("/orders/42");
+    assert_true(
+        m_dyn.contains("PUT") and m_dyn.contains("DELETE") and m_dyn.len() == 2,
+        "O(1) allowed_methods finds dynamic PUT+DELETE"
+    );
+    let m_wc = r.allowed_methods("/files/a/b/c.txt");
+    assert_true(
+        m_wc.contains("GET") and m_wc.len() == 1,
+        "O(1) allowed_methods finds wildcard GET"
+    );
+    let m_miss = r.allowed_methods("/does/not/exist");
+    check_eq(m_miss.len(), 0, "O(1) allowed_methods returns empty list on 404");
+    println("  [PASS] test_router_o1_allowed_methods");
 }
 
 fn test_cache_lru_session_protection_and_increment_ttl() {
@@ -346,6 +419,7 @@ fn main() {
         test_model_guarded_privilege_columns();
         test_auth_throttling_and_session_touch_throttle();
         test_api_key_per_key_scopes();
+        test_router_o1_allowed_methods();
         test_cache_lru_session_protection_and_increment_ttl();
         test_static_gzip_cache_and_dx_helpers();
     } finally {

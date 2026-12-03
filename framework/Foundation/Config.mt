@@ -29,10 +29,11 @@ import "config/security";
 import "config/upload";
 import "config/http";
 
-/// Hierarchical dot-notation repository over `config/*.mt` modules.
+/// Thread-safe hierarchical dot-notation repository over `config/*.mt` modules.
 public class ConfigRepository {
     public let items;
     private let flat_cache;
+    private let cfg_lock;
     public let version;
 
     fn new () {
@@ -40,6 +41,7 @@ public class ConfigRepository {
         };
         self.flat_cache = {
         };
+        self.cfg_lock = mutex(true);
         self.version = 1;
         // Register every bundled config file. Application config files can
         // register their own via Config.load("name", some_map).
@@ -60,19 +62,23 @@ public class ConfigRepository {
 
     // Register (or replace) a config namespace at runtime.
     public fn load(self, name: string, data: map) -> bool {
+        let _g = self.cfg_lock.lock();
         self.items[name] = data;
         self.flat_cache = {
         };
         self.version = self.version + 1;
+        self.cfg_lock.unlock();
         return true;
     }
 
     // Dot-notation read: "logging.channels.mail.path".
-    // O(1) flat-cache lookup after first resolution; returns `fallback` when missing.
+    // Mutex-guarded O(1) flat-cache lookup after first resolution; returns `fallback` when missing.
     public fn get(self, key: string, fallback: any = null) -> any {
         let sk = string(key);
+        let _g = self.cfg_lock.lock();
         if self.flat_cache.has(sk) {
             let hit = self.flat_cache[sk];
+            self.cfg_lock.unlock();
             if hit == "__CFG_MISS__" {
                 return fallback;
             }
@@ -86,20 +92,25 @@ public class ConfigRepository {
             let p = parts[i];
             if type_of(node) != "map" or not node.has(p) {
                 self.flat_cache[sk] = "__CFG_MISS__";
+                self.cfg_lock.unlock();
                 return fallback;
             }
             node = node[p];
             i = i + 1;
         }
         self.flat_cache[sk] = node;
+        self.cfg_lock.unlock();
         return node;
     }
 
     // True when the dot-path resolves to an existing value.
     public fn has(self, key: string) -> bool {
         let sk = string(key);
+        let _g = self.cfg_lock.lock();
         if self.flat_cache.has(sk) {
-            return self.flat_cache[sk] != "__CFG_MISS__";
+            let found = self.flat_cache[sk] != "__CFG_MISS__";
+            self.cfg_lock.unlock();
+            return found;
         }
         let node = self.items;
         let parts = sk.split(".");
@@ -109,12 +120,14 @@ public class ConfigRepository {
             let p = parts[i];
             if type_of(node) != "map" or not node.has(p) {
                 self.flat_cache[sk] = "__CFG_MISS__";
+                self.cfg_lock.unlock();
                 return false;
             }
             node = node[p];
             i = i + 1;
         }
         self.flat_cache[sk] = node;
+        self.cfg_lock.unlock();
         return true;
     }
 
@@ -125,6 +138,7 @@ public class ConfigRepository {
         let sk = string(key);
         let parts = sk.split(".");
         let last = parts[parts.len() - 1];
+        let _g = self.cfg_lock.lock();
         let node = self.items;
         let i = 0;
         while i < parts.len() - 1 {
@@ -140,17 +154,22 @@ public class ConfigRepository {
         self.flat_cache = {
         };
         self.version = self.version + 1;
+        self.cfg_lock.unlock();
         return true;
     }
 
     // Every registered namespace: ["app", "auth", ...]
     public fn namespaces(self) -> list {
-        return self.items.keys();
+        let _g = self.cfg_lock.lock();
+        let ks = self.items.keys();
+        self.cfg_lock.unlock();
+        return ks;
     }
 }
 
 public let Config = new ConfigRepository();
 
+let _ephemeral_key_lock = mutex(true);
 let _ephemeral_app_key = {
     "value": "", "warned": false
 };
@@ -217,16 +236,23 @@ public fn resolve_app_key() -> string {
     if is_production() {
         throw "Security error: APP_KEY (or SPID3R_APP_KEY) is required in production. Run 'spid3r magic key:generate' or set APP_KEY in the environment.";
     }
+    let _kg = _ephemeral_key_lock.lock();
+    let warn_now = false;
     if _ephemeral_app_key["value"] == "" {
         _ephemeral_app_key["value"] = "ephemeral:" + hex_encode(random_bytes(32).unwrap());
         if not _ephemeral_app_key["warned"] {
             _ephemeral_app_key["warned"] = true;
-            eprint(
-                "[Spid3rWeb] Warning: APP_KEY is not set; using an ephemeral per-process key (non-production only).\n"
-            );
+            warn_now = true;
         }
     }
-    return _ephemeral_app_key["value"];
+    let val = _ephemeral_app_key["value"];
+    _ephemeral_key_lock.unlock();
+    if warn_now {
+        eprint(
+            "[Spid3rWeb] Warning: APP_KEY is not set; using an ephemeral per-process key (non-production only).\n"
+        );
+    }
+    return val;
 }
 
 public fn assert_app_key_configured() {

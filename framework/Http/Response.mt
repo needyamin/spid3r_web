@@ -12,7 +12,8 @@ fn init_hsts_enabled() -> bool {
 
 let HSTS_ENABLED = init_hsts_enabled();
 
-// Cached security header template snapshot — rebuilt only when Config.version changes!
+// Mutex-guarded security header template snapshot — rebuilt only when Config.version changes!
+let _hdr_cache_lock = mutex(true);
 let _hdr_cache = {
     "ver": -1,
     "html_base": null,
@@ -36,11 +37,16 @@ public fn hsts_header_value() -> string {
     return val;
 }
 
-fn ensure_hdr_cache() {
+fn ensure_hdr_cache() -> map {
     let cur_ver = Config.version;
+    let _g = _hdr_cache_lock.lock();
     if _hdr_cache["ver"] == cur_ver and _hdr_cache["html_base"] != null {
-        return;
+        let hit = _hdr_cache["html_base"];
+        _hdr_cache_lock.unlock();
+        return hit;
     }
+    _hdr_cache_lock.unlock();
+
     let headers = {
         "content-type": "text/html; charset=utf-8",
         "x-content-type-options": "nosniff",
@@ -63,15 +69,17 @@ fn ensure_hdr_cache() {
         hsts_val = hsts_header_value();
         headers["strict-transport-security"] = hsts_val;
     }
+    let _g2 = _hdr_cache_lock.lock();
     _hdr_cache["ver"] = cur_ver;
     _hdr_cache["html_base"] = headers;
     _hdr_cache["hsts_on"] = hsts_on;
     _hdr_cache["hsts_val"] = hsts_val;
+    _hdr_cache_lock.unlock();
+    return headers;
 }
 
 public fn default_security_headers() -> map {
-    ensure_hdr_cache();
-    let base = _hdr_cache["html_base"];
+    let base = ensure_hdr_cache();
     let out = {
     };
     for (k, v) in base {

@@ -9,6 +9,10 @@ import "framework/Database/DB";
 import "framework/Database/Schema";
 import "framework/Database/QueryExtras";
 import "framework/Database/Connection";
+import "framework/Foundation/Config";
+import "framework/Http/Response";
+import "framework/Http/Middleware";
+import "framework/Http/Request";
 
 fn check_eq(actual, expected, label: string) {
     let a = string(actual);
@@ -232,12 +236,87 @@ fn test_query_cache_mutex_and_bounded_eviction() {
     println("  [PASS] test_query_cache_mutex_and_bounded_eviction");
 }
 
+class ConcLegacyMw {
+    fn new () {
+        let _ = self;
+    }
+
+    public fn handle(self, req: any) -> any {
+        let _ = self;
+        req.data["legacy_ran"] = true;
+        return null;
+    }
+}
+
+fn test_concurrent_config_headers_and_middleware_caches() {
+    let done = channel(8);
+    let orig_name = Config.get("app.name", "Spid3rWeb");
+
+    let w = 0;
+    while w < 4 {
+        let wid = w;
+        let _h = spawn (fn() {
+            let err_msg = "";
+            try {
+                let j = 0;
+                while j < 30 {
+                    if wid == 0 and j % 5 == 0 {
+                        Config.set("app.conc_probe", j);
+                    }
+                    let _nm = Config.get("app.name", "Spid3rWeb");
+                    let _has = Config.has("app.conc_probe");
+                    let hdrs = default_security_headers();
+                    assert_true(
+                        hdrs.has("x-content-type-options"),
+                        "security header snapshot intact"
+                    );
+                    let req = new Request({
+                        "method": "GET",
+                        "path": "/ping",
+                        "headers": {
+                        }
+                        ,
+                        "body": ""
+                    });
+                    let pipe = new Pipeline();
+                    let res = pipe.send(req).through([new ConcLegacyMw()]).then(fn(r) {
+                        assert_true(r.data.has("legacy_ran"), "legacy middleware ran");
+                        return text("ok");
+                    });
+                    check_eq(res.status_code, 200, "pipeline returned 200");
+                    j += 1;
+                }
+            } catch (we) {
+                err_msg = "worker {wid}: " +string(we);
+            }
+            done.send(err_msg);
+        });
+        w += 1;
+    }
+
+    let got = 0;
+    let first_err = "";
+    while got < 4 {
+        let em = string(done.recv());
+        if em != "" and first_err == "" {
+            first_err = em;
+        }
+        got += 1;
+    }
+    Config.set("app.name", orig_name);
+    if first_err != "" {
+        throw first_err;
+    }
+    println("  [PASS] test_concurrent_config_headers_and_middleware_caches");
+}
+
 fn main() {
     println("\n=== Running v2.0 Concurrency & Data Integrity Suite ===");
     try {
         test_scoped_transactions_and_savepoints();
         test_concurrent_sqlite_transactions_no_interleaving();
         test_query_cache_mutex_and_bounded_eviction();
+        test_concurrent_config_headers_and_middleware_caches();
     } finally {
         Schema.dropIfExists("v2_conc_items");
         DB.close();

@@ -12,8 +12,41 @@ import "framework/Auth/Auth";
 import "framework/Cache/Cache";
 import "framework/Foundation/Config";
 
+let _mw_arity_lock = mutex(true);
+// Pre-warmed with built-in 2-arg framework middleware classes so steady-state
+// dispatch never triggers probe exceptions; custom classes cache under mutex.
 let _mw_arity_cache = {
+    "AuthMiddleware": 2,
+    "CorsMiddleware": 2,
+    "RateLimitMiddleware": 2,
+    "RequestIdMiddleware": 2,
+    "ETagMiddleware": 2,
+    "RoleMiddleware": 2,
+    "ScopeMiddleware": 2,
+    "ApiKeyMiddleware": 2,
+    "ApiVersionMiddleware": 2,
+    "ServiceAuthMiddleware": 2
 };
+
+fn _mw_arity_get(cls_name: string) -> int {
+    let _g = _mw_arity_lock.lock();
+    let mode = if _mw_arity_cache.has(cls_name) {
+        int(_mw_arity_cache[cls_name])
+    } else {
+        0
+    };
+    _mw_arity_lock.unlock();
+    return mode;
+}
+
+fn _mw_arity_set(cls_name: string, mode: int) {
+    if cls_name == "instance" {
+        return;
+    }
+    let _g = _mw_arity_lock.lock();
+    _mw_arity_cache[cls_name] = mode;
+    _mw_arity_lock.unlock();
+}
 
 public class Pipeline {
     public let passable;
@@ -108,12 +141,9 @@ public class Pipeline {
         if pt == "function" {
             res = pipe(current_req, next_fn);
         } else {
-            // Cache class-level handle() arity by runtime class name so legacy
-            // 1-arg middleware never triggers exceptions on subsequent requests.
-            let mode = 0;
-            if _mw_arity_cache.has(pt) {
-                mode = int(_mw_arity_cache[pt]);
-            }
+            // Cache class-level handle() arity by runtime class name under mutex so
+            // legacy 1-arg middleware never triggers exceptions on subsequent requests.
+            let mode = _mw_arity_get(pt);
             if mode == 2 {
                 res = pipe.handle(current_req, next_fn);
             } elif mode == 1 {
@@ -123,16 +153,12 @@ public class Pipeline {
                 try {
                     res = pipe.handle(current_req, next_fn);
                     handled_2arg = true;
-                    if pt != "instance" {
-                        _mw_arity_cache[pt] = 2;
-                    }
+                    _mw_arity_set(pt, 2);
                 } catch (err) {
                     let err_msg = string(err);
-                    if err_msg.contains("expected 2 arguments, got 3") or err_msg.contains("expected 1 arguments, got 2") or err_msg.contains("arity") or err_msg.contains("arguments") {
+                    if err_msg.contains("argument") or err_msg.contains("arity") or err_msg.contains("parameter") {
                         handled_2arg = false;
-                        if pt != "instance" {
-                            _mw_arity_cache[pt] = 1;
-                        }
+                        _mw_arity_set(pt, 1);
                     } else {
                         throw err;
                     }
