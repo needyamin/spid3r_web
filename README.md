@@ -151,14 +151,14 @@ Cookie sessions with automatic CSRF tokens, or stateless JWT — both in a few l
 // a 192-bit CSPRNG session token and per-session CSRF token — all automatic.
 app.post("/login", fn(req) {
     let data = req.validate_or_fail({"email": "required|email", "password": "required"});
-    if auth.attempt(data["email"], data["password"]) {
+    if Auth.attempt(data["email"], data["password"]) {
         return redirect_to("/dashboard");
     }
     return send_json({"error": "Invalid credentials"}, 401);
 });
 
 // Stateless JWT for APIs (HS256, signed, expirable)
-let token = auth.jwt(user, 3600);
+let token = Auth.jwt(user, 3600);
 
 // Protect routes — roles and scopes chain naturally
 app.post("/posts", fn(req) { /* ... */ })

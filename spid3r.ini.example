@@ -42,9 +42,10 @@ path = .
 disable = ftp, gui
 
 [security]
-# Open-basedir allowlist for file-taking natives (S4): confines runtime I/O
-# to static assets, storage, database, templates, and config directories.
-basedir = ./public, ./storage, ./database, ./resources, ./config
+# Open-basedir allowlist for file-taking natives and module resolution (S4):
+# confines runtime I/O to application code, static assets, storage, database,
+# templates, and config directories.
+basedir = ./app, ./bootstrap, ./config, ./database, ./framework, ./public, ./resources, ./routes, ./storage
 # For dedicated `spid3r run server.mt` deployments (without `magic migrate`
 # child spawns), also disable OS process execution natives:
 ; disable_natives = spawn_process, exec_capture, run_payload, run_payload_strict

@@ -370,12 +370,27 @@ public class DoctorCommand {
                 let _sr = DB.select("SELECT 1 FROM {sess_tbl} LIMIT 1", []);
                 self.rec(stats, "pass", "sessions table", "'{sess_tbl}' present");
             } catch (_se) {
-                self.rec(
-                    stats,
-                    "warn",
-                    "sessions table",
-                    "table '{sess_tbl}' not found (run 'spid3r magic migrate' for cookie auth & CSRF)"
-                );
+                let migrated = false;
+                try {
+                    let _mr = DB.select("SELECT 1 FROM migrations LIMIT 1", []);
+                    migrated = true;
+                } catch (_me) {
+                }
+                if migrated {
+                    self.rec(
+                        stats,
+                        "warn",
+                        "sessions table",
+                        "table '{sess_tbl}' not found on migrated DB (run 'spid3r magic migrate')"
+                    );
+                } else {
+                    self.rec(
+                        stats,
+                        "info",
+                        "sessions table",
+                        "database not yet migrated ('{sess_tbl}' created on 'spid3r magic migrate')"
+                    );
+                }
             }
         } else {
             if drv == "sqlite" {
