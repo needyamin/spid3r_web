@@ -154,7 +154,7 @@ fn test_fluent_with_eager_loading_and_group_by() {
     let p2 = DB.table("v2_posts").insert({
         "category": "tech", "title": "LLVM"
     });
-    let p3 = DB.table("v2_posts").insert({
+    let _p3 = DB.table("v2_posts").insert({
         "category": "news", "title": "Release"
     });
 
