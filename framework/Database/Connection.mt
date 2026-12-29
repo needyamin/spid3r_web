@@ -76,7 +76,7 @@ public fn sql_check_identifier(name: string) -> string {
 
 public fn sql_escape_string(value: string, driver: string) -> string {
     let s = string(value);
-    if driver == "postgres" {
+    if driver == "postgres" or driver == "ysbase" {
         return s.replace("'", "''");
     }
     let out = s.replace("\\", "\\\\");
@@ -97,7 +97,7 @@ public fn sql_quote_value(value: any, driver: string) -> string {
         return string(value);
     }
     if t == "bool" {
-        if driver == "postgres" {
+        if driver == "postgres" or driver == "ysbase" {
             return if value {
                 "TRUE"
             } else {
@@ -189,6 +189,11 @@ public fn is_transient_db_error(msg: string) -> bool {
 public fn enhance_db_auth_error(driver: string, err_msg: string) -> string {
     let raw = string(err_msg);
     let lower = raw.lower();
+    if driver == "ysbase" and (
+        lower.contains("refused") or lower.contains("connect") or lower.contains("3d000")
+    ) {
+        return "{raw} (Ensure ysbased is running: ysbased serve --listen 127.0.0.1:5432 --resp-listen 127.0.0.1:6379 --allow-plaintext-loopback)";
+    }
     if driver == "postgres" and (
         lower.contains("scram") or lower.contains("sasl") or lower.contains("auth")
     ) {

@@ -43,10 +43,11 @@ One command — install, configure, migrate, serve:
 sh install.sh --serve
 ```
 
-Or step by step (Spid3r `v1.5.6+` required; ensure `sqlite3` is available via OS library path or `SPID3R_SQLITE_PATH` — see [docs/LANGUAGE.md](docs/LANGUAGE.md#8-sqlite-shared-library-setup)):
+Or step by step (Spid3r `v1.7.5+` and [YSBASE](https://github.com/needyamin/ysbase) — the default database & RESP cache engine):
 
 ```bash
-cp .env.example .env
+cp .env.example .env           # defaults to SPID3R_DB_DRIVER=ysbase (:5432) + RESP cache (:6379)
+ysbased serve --listen 127.0.0.1:5432 --resp-listen 127.0.0.1:6379 --data-dir ./storage/ysbase --allow-plaintext-loopback
 spid3r magic key:generate      # generate your APP_KEY
 spid3r magic migrate           # run database migrations
 spid3r magic serve             # → http://127.0.0.1:8000  (health probe: /health)

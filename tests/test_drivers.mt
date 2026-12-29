@@ -270,13 +270,19 @@ fn test_driver_resolution() {
     let m6 = new DatabaseManager();
     assert(m6.driver_name() == "sqlite", "sqlite driver resolved");
 
+    env_set("SPID3R_DB_DRIVER", "ysbase");
+    let m0 = new DatabaseManager();
+    assert(m0.driver_name() == "ysbase", "ysbase driver resolved");
+    assert(m0.conn_config["addr"] == "127.0.0.1:5432", "ysbase default addr");
+    assert(m0.conn_config["user"] == "ysbase", "ysbase default user");
+
     env_set("SPID3R_DB_DRIVER", "");
     let m7 = new DatabaseManager();
-    assert(m7.driver_name() == "sqlite", "empty driver falls back to sqlite");
+    assert(m7.driver_name() == "ysbase", "empty driver defaults to ysbase");
 
     env_set("SPID3R_DB_DRIVER", "totally-unknown");
     let m8 = new DatabaseManager();
-    assert(m8.driver_name() == "sqlite", "unknown driver falls back to sqlite");
+    assert(m8.driver_name() == "ysbase", "unknown driver defaults to ysbase");
 
     env_set("SPID3R_DB_DRIVER", "sqlite");
 

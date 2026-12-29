@@ -36,6 +36,9 @@ fn resolve_db_driver() -> string {
     if env_driver.is_some() {
         raw = string(env_driver.unwrap()).trim().lower();
     }
+    if raw == "sqlite" {
+        return "sqlite";
+    }
     if raw == "postgres" or raw == "postgresql" or raw == "pg" {
         return "postgres";
     }
@@ -45,7 +48,8 @@ fn resolve_db_driver() -> string {
     if raw == "mariadb" {
         return "mariadb";
     }
-    return "sqlite";
+    // Default engine: YSBASE (pgwire v3 SQL on :5432 + RESP cache on :6379)
+    return "ysbase";
 }
 
 /// Resolve the active SQLite database file path, separating runtime state under `app.paths.state_dir`.
@@ -159,13 +163,21 @@ public class DatabaseManager {
         throw "DatabaseManager: unknown named connection '{key}'";
     }
 
-    // Server connection settings from SPID3R_PG_* / SPID3R_MYSQL_* env vars.
+    // Server connection settings from SPID3R_YSBASE_* / SPID3R_PG_* / SPID3R_MYSQL_* env vars.
     fn resolve_server_config(self) -> map {
-        let prefix = "SPID3R_PG";
+        let prefix = "SPID3R_YSBASE";
         let default_port = "5432";
-        if self.driver == "mysql" or self.driver == "mariadb" {
+        let default_user = "ysbase";
+        let default_db = "ysbase";
+        if self.driver == "postgres" {
+            prefix = "SPID3R_PG";
+            default_user = "spid3r";
+            default_db = "spid3r";
+        } elif self.driver == "mysql" or self.driver == "mariadb" {
             prefix = "SPID3R_MYSQL";
             default_port = "3306";
+            default_user = "spid3r";
+            default_db = "spid3r";
         }
         let host = db_env_or("{prefix}_HOST", "127.0.0.1");
         let port = db_env_or("{prefix}_PORT", default_port);
@@ -173,9 +185,9 @@ public class DatabaseManager {
             "host": host,
             "port": port,
             "addr": "{host}:{port}",
-            "user": db_env_or("{prefix}_USER", "spid3r"),
+            "user": db_env_or("{prefix}_USER", default_user),
             "password": db_env_or("{prefix}_PASSWORD", ""),
-            "database": db_env_or("{prefix}_DATABASE", "spid3r")
+            "database": db_env_or("{prefix}_DATABASE", default_db)
         };
     }
 
@@ -184,6 +196,14 @@ public class DatabaseManager {
     }
 
     public fn create_connection(self) -> any {
+        if self.driver == "ysbase" {
+            return new YsbaseConnection(
+                self.conn_config["addr"],
+                self.conn_config["user"],
+                self.conn_config["password"],
+                self.conn_config["database"]
+            );
+        }
         if self.driver == "postgres" {
             return new PgConnection(
                 self.conn_config["addr"],
@@ -211,7 +231,7 @@ public class DatabaseManager {
         try {
             if self.pool == null {
                 let mgr = self;
-                let default_sz = if self.driver == "sqlite" {
+                let default_sz = if self.driver == "sqlite" or self.driver == "ysbase" {
                     8
                 } else {
                     4

@@ -78,6 +78,22 @@ public fn compile_condition(w: map, params: list) -> string {
     if op == "IS NULL" or op == "IS NOT NULL" {
         return "{col} {op}";
     }
+    if op == "JSON_CONTAINS" {
+        params.push(w["val"]);
+        return "{col} @> ?::jsonb";
+    }
+    if op == "JSON_HAS_KEY" {
+        params.push(w["val"]);
+        return "{col} ? ?";
+    }
+    if op == "FTS_MATCH" {
+        params.push(w["val"]);
+        return "{col} @@ plainto_tsquery(?)";
+    }
+    if op == "IN_BOX" {
+        params.push(w["val"]);
+        return "{col} <@ ?::box";
+    }
     params.push(w["val"]);
     return "{col} {op} ?";
 }
@@ -141,7 +157,8 @@ public fn compile_select_sql(
     offset_override: int,
     driver_name: string,
     group_cols: any = null,
-    havings: any = null
+    havings: any = null,
+    order_vec: any = null
 ) -> map {
     let cols_sql = select_cols.join(", ");
     let head = compile_head("SELECT " + cols_sql, table_name, joins, wheres);
@@ -166,7 +183,10 @@ public fn compile_select_sql(
         }
     }
 
-    if order_col != "" {
+    if order_vec != null {
+        parts.push(" ORDER BY " + order_vec["col"] + " " + order_vec["op"] + " ?::vector ASC");
+        params.push(order_vec["vec"]);
+    } elif order_col != "" {
         parts.push(" ORDER BY " + order_col + " " + order_dir);
     }
 

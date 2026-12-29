@@ -64,13 +64,13 @@ public fn validate_all_config() -> map {
     }
 
     let cache_drv = string(Config.get("cache.default", "")).trim().lower();
-    if not in_list(cache_drv, ["memory", "file", "database"]) {
-        errors.push("cache.default '{cache_drv}' must be memory|file|database");
+    if not in_list(cache_drv, ["memory", "file", "database", "ysbase"]) {
+        errors.push("cache.default '{cache_drv}' must be memory|file|database|ysbase");
     }
 
     let db_drv = string(Config.get("database.default", "")).trim().lower();
-    if not in_list(db_drv, ["sqlite", "postgres", "mysql", "mariadb"]) {
-        errors.push("database.default '{db_drv}' must be sqlite|postgres|mysql|mariadb");
+    if not in_list(db_drv, ["ysbase", "sqlite", "postgres", "mysql", "mariadb"]) {
+        errors.push("database.default '{db_drv}' must be ysbase|sqlite|postgres|mysql|mariadb");
     }
 
     if int(Config.get("upload.max_bytes", 0)) <= 0 {

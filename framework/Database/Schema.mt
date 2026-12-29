@@ -47,8 +47,9 @@ public class ColumnDefinition {
 
     // Per-dialect base type mapping
     fn base_sql(self, dialect: string) -> string {
+        let is_pg = dialect == "postgres" or dialect == "ysbase";
         if self.kind == "id" {
-            if dialect == "postgres" {
+            if is_pg {
                 return "SERIAL PRIMARY KEY";
             }
             if dialect == "mysql" {
@@ -58,7 +59,7 @@ public class ColumnDefinition {
         }
         if self.kind == "string" {
             let col_len = self.len;
-            if dialect == "postgres" or dialect == "mysql" {
+            if is_pg or dialect == "mysql" {
                 return "VARCHAR({col_len})";
             }
             return "TEXT";
@@ -73,10 +74,7 @@ public class ColumnDefinition {
             return "INTEGER";
         }
         if self.kind == "bigint" {
-            if dialect == "postgres" {
-                return "BIGINT";
-            }
-            if dialect == "mysql" {
+            if is_pg or dialect == "mysql" {
                 return "BIGINT";
             }
             return "INTEGER";  // SQLite INTEGER is 64-bit already
@@ -93,7 +91,7 @@ public class ColumnDefinition {
             return "NUMERIC({prec},{sc})";
         }
         if self.kind == "float" {
-            if dialect == "postgres" {
+            if is_pg {
                 return "DOUBLE PRECISION";
             }
             if dialect == "mysql" {
@@ -104,11 +102,52 @@ public class ColumnDefinition {
         if self.kind == "boolean" {
             // The runtime SQL binder does not accept bool parameters, so
             // flags are stored as 0/1 integers on EVERY dialect (including
-            // PostgreSQL/MySQL). This keeps inserts/updates portable.
+            // PostgreSQL/MySQL/YSBASE). This keeps inserts/updates portable.
             if dialect == "mysql" {
                 return "TINYINT(1)";
             }
             return "INTEGER";
+        }
+        // Native YSBASE / PostgreSQL rich types
+        if self.kind == "jsonb" {
+            if is_pg { return "JSONB"; }
+            if dialect == "mysql" { return "JSON"; }
+            return "TEXT";
+        }
+        if self.kind == "vector" {
+            if dialect == "ysbase" {
+                return "VECTOR";
+            }
+            return "TEXT";
+        }
+        if self.kind == "tsvector" {
+            if is_pg { return "TSVECTOR"; }
+            return "TEXT";
+        }
+        if self.kind == "point" {
+            if is_pg { return "POINT"; }
+            return "TEXT";
+        }
+        if self.kind == "box" {
+            if is_pg { return "BOX"; }
+            return "TEXT";
+        }
+        if self.kind == "uuid" {
+            if is_pg { return "UUID"; }
+            if dialect == "mysql" { return "CHAR(36)"; }
+            return "TEXT";
+        }
+        if self.kind == "bytea" {
+            if is_pg { return "BYTEA"; }
+            return "BLOB";
+        }
+        if self.kind == "int_array" {
+            if is_pg { return "INT8[]"; }
+            return "TEXT";
+        }
+        if self.kind == "text_array" {
+            if is_pg { return "TEXT[]"; }
+            return "TEXT";
         }
         return "TEXT";
     }
@@ -148,11 +187,129 @@ public class Blueprint {
     public let constraints;
     // Secondary indexes emitted after CREATE TABLE by SchemaBuilder.create.
     public let indexes;
+    // YSBASE storage engine mode: "" | "STRICT" | "TURBO" | "CACHE" | "COLUMN"
+    public let storage_mode;
+    // YSBASE CACHE-mode TTL clause (e.g. "5m", "3600s")
+    public let ttl_spec;
 
     fn new () {
         self.columns = [];
         self.constraints = [];
         self.indexes = [];
+        self.storage_mode = "";
+        self.ttl_spec = "";
+    }
+
+    public fn mode(self, m: string) -> Blueprint {
+        let up = string(m).trim().upper();
+        if up != "STRICT" and up != "TURBO" and up != "CACHE" and up != "COLUMN" {
+            throw "Blueprint.mode: expected STRICT, TURBO, CACHE, or COLUMN (got '{m}')";
+        }
+        self.storage_mode = up;
+        return self;
+    }
+
+    public fn ttl(self, spec: string) -> Blueprint {
+        let s = string(spec).trim().lower();
+        if s == "" {
+            throw "Blueprint.ttl: TTL spec must not be empty (e.g. '60s', '5m', '1h')";
+        }
+        self.ttl_spec = s;
+        return self;
+    }
+
+    public fn jsonb(self, name: string) -> ColumnDefinition {
+        let col = new ColumnDefinition(name, "jsonb");
+        self.columns.push(col);
+        return col;
+    }
+
+    public fn vector(self, name: string, dims: int = 0) -> ColumnDefinition {
+        let col = new ColumnDefinition(name, "vector", dims);
+        self.columns.push(col);
+        return col;
+    }
+
+    public fn tsvector(self, name: string) -> ColumnDefinition {
+        let col = new ColumnDefinition(name, "tsvector");
+        self.columns.push(col);
+        return col;
+    }
+
+    public fn point(self, name: string) -> ColumnDefinition {
+        let col = new ColumnDefinition(name, "point");
+        self.columns.push(col);
+        return col;
+    }
+
+    public fn box(self, name: string) -> ColumnDefinition {
+        let col = new ColumnDefinition(name, "box");
+        self.columns.push(col);
+        return col;
+    }
+
+    public fn uuid(self, name: string) -> ColumnDefinition {
+        let col = new ColumnDefinition(name, "uuid");
+        self.columns.push(col);
+        return col;
+    }
+
+    public fn bytea(self, name: string) -> ColumnDefinition {
+        let col = new ColumnDefinition(name, "bytea");
+        self.columns.push(col);
+        return col;
+    }
+
+    public fn intArray(self, name: string) -> ColumnDefinition {
+        let col = new ColumnDefinition(name, "int_array");
+        self.columns.push(col);
+        return col;
+    }
+
+    public fn textArray(self, name: string) -> ColumnDefinition {
+        let col = new ColumnDefinition(name, "text_array");
+        self.columns.push(col);
+        return col;
+    }
+
+    public fn ginIndex(self, name: string, cols: list) -> Blueprint {
+        let safe = [];
+        for c in cols {
+            safe.push(sql_check_identifier(string(c)));
+        }
+        self.indexes.push({
+            "name": sql_check_identifier(name),
+            "columns": safe,
+            "unique": false,
+            "using": "GIN",
+            "opclass": "",
+            "opts": ""
+        });
+        return self;
+    }
+
+    public fn vectorIndex(
+        self,
+        name: string,
+        col: string,
+        method: string = "hnsw",
+        opclass: string = "vector_l2_ops",
+        opts: string = ""
+    ) -> Blueprint {
+        let m = string(method).trim().lower();
+        if m != "hnsw" and m != "ivfflat" {
+            throw "Blueprint.vectorIndex: method must be 'hnsw' or 'ivfflat' (got '{method}')";
+        }
+        let opc = sql_check_identifier(opclass);
+        self.indexes.push({
+            "name": sql_check_identifier(name),
+            "columns": [sql_check_identifier(col)],
+            "unique": false,
+            "using": m,
+            "opclass": opc,
+            "opts": string(opts).trim()
+        });
+        return self;
     }
 
     public fn id(self, name: string = "id") -> ColumnDefinition {
@@ -290,7 +447,16 @@ public class Blueprint {
         for clause in self.constraints {
             col_defs.push(clause);
         }
-        return "CREATE TABLE IF NOT EXISTS " + table_name + " (\n  " + col_defs.join(",\n  ") + "\n);";
+        let mode_tail = "";
+        if dialect == "ysbase" {
+            if self.storage_mode != "" {
+                mode_tail = " MODE " + self.storage_mode;
+                if self.storage_mode == "CACHE" and self.ttl_spec != "" {
+                    mode_tail = mode_tail + " TTL " + self.ttl_spec;
+                }
+            }
+        }
+        return "CREATE TABLE IF NOT EXISTS " + table_name + " (\n  " + col_defs.join(",\n  ") + "\n)" + mode_tail + ";";
     }
 }
 
@@ -338,8 +504,35 @@ public class SchemaBuilder {
             if dialect == "mysql" {
                 guard = "";
             }
-            let index_sql = "CREATE " + kind + guard + idx["name"] + " ON "
-            + safe_name + " (" + idx["columns"].join(", ") + ");";
+            let using_m = if idx.has("using") { string(idx["using"]) } else { "" };
+            let index_sql = "";
+            if dialect == "ysbase" and using_m != "" {
+                let u_up = using_m.upper();
+                if u_up == "GIN" {
+                    index_sql = "CREATE INDEX " + guard + idx["name"] + " ON "
+                        + safe_name + " USING GIN (" + idx["columns"].join(", ") + ");";
+                } else {
+                    let opc = if idx.has("opclass") and string(idx["opclass"]) != "" {
+                        " " + string(idx["opclass"])
+                    } else {
+                        " vector_l2_ops"
+                    };
+                    let with_c = if idx.has("opts") and string(idx["opts"]) != "" {
+                        " WITH (" + string(idx["opts"]) + ")"
+                    } else {
+                        ""
+                    };
+                    index_sql = "CREATE INDEX " + guard + idx["name"] + " ON "
+                        + safe_name + " USING " + using_m + " (" + idx["columns"][0] + opc + ")" + with_c + ";";
+                }
+            } elif using_m != "" {
+                // Non-YSBASE dialect: skip YSBASE-specific GIN/vector index syntax
+                i += 1;
+                continue;
+            } else {
+                index_sql = "CREATE " + kind + guard + idx["name"] + " ON "
+                + safe_name + " (" + idx["columns"].join(", ") + ");";
+            }
             try {
                 DB.statement(index_sql);
             } catch (e) {

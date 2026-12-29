@@ -349,7 +349,17 @@ public class DoctorCommand {
         // 8. Database health, SQLite library path & sessions table check
         let drv = DB.driver_name();
         if DB.ping() {
-            if drv == "sqlite" {
+            if drv == "ysbase" {
+                let yhost = env("SPID3R_YSBASE_HOST").unwrap_or("127.0.0.1");
+                let yport = env("SPID3R_YSBASE_PORT").unwrap_or("5432");
+                let ydb = env("SPID3R_YSBASE_DATABASE").unwrap_or("ysbase");
+                self.rec(
+                    stats,
+                    "pass",
+                    "database",
+                    "ysbase reachable ({yhost}:{yport}/{ydb})"
+                );
+            } elif drv == "sqlite" {
                 let sq_env = env("SPID3R_SQLITE_PATH").unwrap_or("").trim();
                 let sq_src = if sq_env != "" {
                     "SPID3R_SQLITE_PATH"
@@ -393,7 +403,14 @@ public class DoctorCommand {
                 }
             }
         } else {
-            if drv == "sqlite" {
+            if drv == "ysbase" {
+                self.rec(
+                    stats,
+                    "fail",
+                    "database",
+                    "unable to reach YSBASE (start with: ysbased serve --listen 127.0.0.1:5432 --resp-listen 127.0.0.1:6379 --allow-plaintext-loopback)"
+                );
+            } elif drv == "sqlite" {
                 self.rec(
                     stats,
                     "fail",

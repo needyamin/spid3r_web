@@ -24,6 +24,7 @@
 //   Cache.store(name)                  switch driver ("memory"|"file"|"database")
 
 import "framework/Cache/CacheStore";
+import "framework/Cache/YsbaseCacheStore";
 import "framework/Foundation/Env";
 
 /// Multi-store cache facade delegating across `memory`, atomic `file`, and shared `database` stores.
@@ -35,7 +36,7 @@ public class CacheManager {
         self.stores = {
         };
         let raw = env("SPID3R_CACHE_DRIVER").unwrap_or("").trim().lower();
-        if raw == "memory" or raw == "file" or raw == "database" or raw == "db" {
+        if raw == "memory" or raw == "file" or raw == "database" or raw == "db" or raw == "ysbase" {
             if raw == "db" {
                 raw = "database";
             }
@@ -68,6 +69,8 @@ public class CacheManager {
             instance = new FileCacheStore();
         } elif which == "database" {
             instance = new DatabaseCacheStore();
+        } elif which == "ysbase" {
+            instance = new YsbaseCacheStore();
         } elif which == "memory" {
             instance = new MemoryCacheStore();
         } else {
@@ -91,7 +94,7 @@ public class CacheManager {
 
     public fn add(self, key: string, value: any, seconds: int = 3600) -> bool {
         let s = self.store();
-        if s.driver_name() == "memory" or s.driver_name() == "database" {
+        if s.driver_name() == "memory" or s.driver_name() == "database" or s.driver_name() == "ysbase" {
             return s.add(key, value, seconds);
         }
         if s.has(key) {
@@ -136,7 +139,7 @@ public class CacheManager {
 
     public fn increment(self, key: string, by: int = 1, ttl_seconds: int = 0) -> int {
         let s = self.store();
-        if s.driver_name() == "memory" {
+        if s.driver_name() == "memory" or s.driver_name() == "ysbase" {
             return s.increment(key, by, ttl_seconds);
         }
         let current = s.get(key, 0);

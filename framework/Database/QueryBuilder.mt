@@ -16,7 +16,7 @@ public fn flush_query_cache(prefix: string = "") {
     qb_flush_cache(prefix);
 }
 
-/// Fluent, parameterized SQL query builder across SQLite, PostgreSQL, MySQL, and MariaDB.
+/// Fluent, parameterized SQL query builder across YSBASE, SQLite, PostgreSQL, MySQL, and MariaDB.
 public class QueryBuilder {
     public let table_name;
     public let db_manager;
@@ -27,6 +27,7 @@ public class QueryBuilder {
     public let havings;
     public let order_col;
     public let order_dir;
+    public let order_vec;
     public let limit_count;
     public let offset_count;
     private let cache_ttl;
@@ -43,6 +44,7 @@ public class QueryBuilder {
         self.havings = [];
         self.order_col = "";
         self.order_dir = "ASC";
+        self.order_vec = null;
         self.limit_count = -1;
         self.offset_count = 0;
         self.cache_ttl = 0;
@@ -108,6 +110,39 @@ public class QueryBuilder {
 
     public fn whereNotNull(self, column: string) -> QueryBuilder {
         return self.push_raw_where(column, "IS NOT NULL", null);
+    }
+
+    // ---- YSBASE-native JSONB / Full-Text Search / Geospatial / Vector kNN ----
+
+    public fn whereJsonContains(self, column: string, json_val: string) -> QueryBuilder {
+        return self.push_raw_where(column, "JSON_CONTAINS", json_val);
+    }
+
+    public fn whereJsonHasKey(self, column: string, key: string) -> QueryBuilder {
+        return self.push_raw_where(column, "JSON_HAS_KEY", key);
+    }
+
+    public fn whereFullText(self, column: string, query: string) -> QueryBuilder {
+        return self.push_raw_where(column, "FTS_MATCH", query);
+    }
+
+    public fn whereWithinBox(self, column: string, box_literal: string) -> QueryBuilder {
+        return self.push_raw_where(column, "IN_BOX", box_literal);
+    }
+
+    public fn orderByVectorDistance(self, column: string, vec_literal: string, metric: string = "l2") -> QueryBuilder {
+        sql_check_identifier(column);
+        let m = string(metric).trim().lower();
+        let op = "<->";
+        if m == "cosine" { op = "<=>"; }
+        elif m == "ip" or m == "inner_product" { op = "<#>"; }
+        elif m == "l1" { op = "<+>"; }
+        self.order_vec = {
+            "col": column,
+            "op": op,
+            "vec": string(vec_literal)
+        };
+        return self;
     }
 
     public fn whereGroup(self, bool_op: string, callback: any) -> QueryBuilder {
@@ -271,7 +306,8 @@ public class QueryBuilder {
             offset_override,
             drv,
             self.group_cols,
-            self.havings
+            self.havings,
+            self.order_vec
         );
     }
 
@@ -472,7 +508,7 @@ public class QueryBuilder {
         let drv = if self.db_manager != null {
             self.db_manager.driver_name()
         } else {
-            "sqlite"
+            "ysbase"
         };
         let compiled = compile_upsert_sql(self.table_name, rows, unique_cols, update_cols, drv);
         self.exec_run(compiled["sql"], compiled["params"]);

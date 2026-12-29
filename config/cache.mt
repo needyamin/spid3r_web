@@ -24,7 +24,7 @@ let _cache_default = if _cache_env == "production" {
 } else {
     "memory"
 };
-if _cache_driver_env == "memory" or _cache_driver_env == "file" or _cache_driver_env == "database" {
+if _cache_driver_env == "memory" or _cache_driver_env == "file" or _cache_driver_env == "database" or _cache_driver_env == "ysbase" {
     _cache_default = _cache_driver_env;
 } elif _cache_driver_env == "db" {
     _cache_default = "database";
@@ -45,12 +45,21 @@ public let config_cache = {
             "persistent": true
         }
         ,
+        "ysbase": {
+            "driver": "ysbase",
+            "host_env": "SPID3R_YSBASE_RESP_HOST",
+            "port_env": "SPID3R_YSBASE_RESP_PORT",
+            "default_port": 6379,
+            "persistent": true,
+            "shared": true
+        }
+        ,
         "database": {
             "driver": "database",
             "table": "cache",
             "persistent": true,
             "shared": true,
-            "engines": "sqlite | postgres | mysql | mariadb"
+            "engines": "ysbase | sqlite | postgres | mysql | mariadb"
         }
     }
 };

@@ -61,7 +61,21 @@ public class MigrationRunner {
     public fn ensure_migrations_table(self) {
         let _ = self;
         let dialect = DB.driver_name();
-        if dialect == "postgres" {
+        if dialect == "ysbase" {
+            DB.statement(
+                "CREATE TABLE IF NOT EXISTS migrations (
+                id SERIAL PRIMARY KEY,
+                migration TEXT NOT NULL UNIQUE,
+                batch INTEGER NOT NULL,
+                applied_at TEXT NOT NULL,
+                checksum TEXT DEFAULT ''
+            ) MODE STRICT;"
+            );
+            try {
+                DB.statement("ALTER TABLE migrations ADD COLUMN checksum TEXT DEFAULT '';");
+            } catch (_e) {
+            }
+        } elif dialect == "postgres" {
             DB.statement(
                 "CREATE TABLE IF NOT EXISTS migrations (
                 id SERIAL PRIMARY KEY,

@@ -5,9 +5,14 @@
 // environment variable. All settings can also come from env vars so the
 // same codebase runs against any engine without code changes:
 //
-//   SPID3R_DB_DRIVER=sqlite | postgres | mysql | mariadb   (default: sqlite)
-//   SPID3R_STATE_DIR=storage                               (default: storage)
-//   SPID3R_DB_PATH=storage/database/database.sqlite        (overrides SQLite path)
+//   SPID3R_DB_DRIVER=ysbase | sqlite | postgres | mysql | mariadb   (default: ysbase)
+//   SPID3R_STATE_DIR=storage                                        (default: storage)
+//   SPID3R_DB_PATH=storage/database/database.sqlite                 (overrides SQLite path)
+//
+// YSBASE (default engine — PostgreSQL-compatible pgwire v3 + RESP cache):
+//   SPID3R_YSBASE_HOST=127.0.0.1    SPID3R_YSBASE_PORT=5432
+//   SPID3R_YSBASE_USER=ysbase       SPID3R_YSBASE_PASSWORD=
+//   SPID3R_YSBASE_DATABASE=ysbase   SPID3R_YSBASE_RESP_PORT=6379
 //
 // PostgreSQL:
 //   SPID3R_PG_HOST=127.0.0.1      SPID3R_PG_PORT=5432
@@ -25,12 +30,27 @@
 //     ALTER USER 'app'@'%' IDENTIFIED WITH mysql_native_password BY '...';
 
 public let config_database = {
-    "default": "sqlite",
+    "default": "ysbase",
     "driver_env": "SPID3R_DB_DRIVER",
     // When true, Model mass assignment requires an explicit non-empty `fillable` allowlist.
     // When false, sensitive privilege columns (`guarded`) are still blocked by default.
     "strict_mass_assignment": false,
     "connections": {
+        "ysbase": {
+            "driver": "ysbase",
+            "host_env": "SPID3R_YSBASE_HOST",
+            "port_env": "SPID3R_YSBASE_PORT",
+            "user_env": "SPID3R_YSBASE_USER",
+            "password_env": "SPID3R_YSBASE_PASSWORD",
+            "database_env": "SPID3R_YSBASE_DATABASE",
+            "resp_port_env": "SPID3R_YSBASE_RESP_PORT",
+            "default_port": 5432,
+            "default_resp_port": 6379,
+            "default_storage_mode": "STRICT",
+            "pool_size": 8,
+            "last_insert_id": "INSERT ... RETURNING id"
+        }
+        ,
         "sqlite": {
             "driver": "sqlite",
             "database": "storage/database/database.sqlite",
