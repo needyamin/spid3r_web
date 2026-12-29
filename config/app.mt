@@ -39,7 +39,7 @@ let _resolved_key = if _app_key_raw != "" {
 public let config_app = {
     "name": _app_env_str("APP_NAME", "Spid3rWeb Developer Platform"),
     "version": "2.0.0",
-    "min_spid3r": "1.1.1",
+    "min_spid3r": "1.7.5",
     "env": _resolved_env,
     "debug": _resolved_debug,
     "url": _app_env_str("APP_URL", "http://localhost:8000"),

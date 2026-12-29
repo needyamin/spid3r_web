@@ -1,6 +1,6 @@
 # Spid3r Language Quick Reference for Spid3rWeb Developers
 
-Spid3rWeb is written entirely in **Spid3r v1.5.6+** (`.mt` source files). Most syntax feels immediately familiar if you have used TypeScript, Rust, or PHP, with a few runtime specifics worth knowing on day one.
+Spid3rWeb is written entirely in **Spid3r v1.7.5+** (`.mt` source files). Most syntax feels immediately familiar if you have used TypeScript, Rust, or PHP, with a few runtime specifics worth knowing on day one.
 
 ---
 
@@ -43,7 +43,7 @@ let greeting = "Hello, {name}!";
 
 ## 4. `type_of()` & `is_response()`
 
-In Spid3r v1.5.6+, `type_of(instance)` returns the **class name** (`"Response"`, `"Model"`, `"Request"`), not `"instance"`.
+In Spid3r v1.5.6+ (and v1.7.5), `type_of(instance)` returns the **class name** (`"Response"`, `"Model"`, `"Request"`), not `"instance"`.
 
 Use the built-in helper exported by `framework/Core` and `framework/Web`:
 

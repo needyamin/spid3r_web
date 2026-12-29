@@ -2,7 +2,7 @@
 #
 # Standards followed:
 #   - Least-privilege `permissions` block (contents: read only)
-#   - Pinned third-party actions (`@v5` / `@v4`) and pinned Spid3r `v1.1.1`
+#   - Pinned third-party actions (`@v5` / `@v4`) and pinned Spid3r `v1.7.5`
 #     release tarball with SHA-256 verification (source fallback only if needed)
 #   - Concurrency group cancels superseded runs on the same ref
 #   - fail-fast: false so one database engine failing does not hide the others
@@ -31,7 +31,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  SPID3R_VERSION: "1.1.1"
+  SPID3R_VERSION: "1.7.5"
 
 jobs:
   lint:

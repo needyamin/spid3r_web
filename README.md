@@ -1,21 +1,14 @@
 <div align="center">
-<pre>
-███████╗██████╗ ██╗██████╗ ██████╗ ██████╗   ██╗    ██╗███████╗██████╗&nbsp;
-██╔════╝██╔══██╗██║██╔══██╗╚════██╗██╔══██╗  ██║    ██║██╔════╝██╔══██╗
-███████╗██████╔╝██║██║  ██║ █████╔╝██████╔╝  ██║ █╗ ██║█████╗  ██████╔╝
-╚════██║██╔═══╝ ██║██║  ██║ ╚═══██╗██╔══██╗  ██║███╗██║██╔══╝  ██╔══██╗
-███████║██║     ██║██████╔╝██████╔╝██║  ██║  ╚███╔███╔╝███████╗██████╔╝
-╚══════╝╚═╝     ╚═╝╚═════╝ ╚═════╝ ╚═╝  ╚═╝   ╚══╝╚══╝ ╚══════╝╚═════╝&nbsp;
-</pre>
+<img src="docs/web.svg" alt="Spid3rWeb logo" width="120" height="120">
 
 **The web framework for builders who ship.**
 
 Expressive, elegant syntax. Batteries included. Zero dependencies.
 
 [![Version](https://img.shields.io/badge/version-2.0.0-6f42c1)](https://github.com/)
-[![Runtime](https://img.shields.io/badge/Spid3r-v1.5.6%2B-3366cc)](https://github.com/)
+[![Runtime](https://img.shields.io/badge/Spid3r-v1.7.5%2B-3366cc)](https://github.com/)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)](spider.toml)
-[![Tests](https://img.shields.io/badge/tests-33%20suites%20%E2%9C%94-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/tests-34%20suites%20%E2%9C%94-brightgreen)](tests/)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](#license)
 
 **[Quick Start](#-quick-start) · [Feature Tour](#-the-feature-tour) · [Magic CLI](#-the-magic-cli) · [Architecture](#-pay-only-for-what-you-use) · [Docs](#-documentation)**
@@ -29,7 +22,7 @@ Spid3rWeb is an ultra-fast, lightweight MVC, REST API, and Microservice framewor
 | | |
 |---|---|
 | **Expressive** | A model is one line. A route is one line. Validation, auth, and pagination read like sentences. |
-| **Blazing fast** | Flat O(1) routing (~250k matches/sec), pre-compiled middleware, compiled AST views (~50k renders/sec), AOT binaries via LLVM-23. |
+| **Blazing fast** | Native multi-worker HTTP/1.1 reactor (pipelining + keep-alive), flat O(1) routing (~200k matches/sec), inline CORS with zero-Pipeline dispatch (~21k req/s VM · ~31k req/s AOT `/health`), compiled AST views (~46k renders/sec), Tier-1 ORC JIT + LLVM-23 AOT binaries. |
 | **Batteries included** | ORM, migrations, sessions, CSRF, JWT, RBAC, rate limiting, OpenAPI 3.1 docs, WebSocket, queues, events, mail, testing client — all built in. |
 | **Pay only for what you use** | Five layered entrypoints. A micro-kernel API imports nothing it doesn't need; a full-stack app gets everything. Microservices are 100% opt-in. |
 
@@ -273,7 +266,7 @@ client.get("/api/tasks/999").assert_not_found();
 client.post_json("/api/tasks", {}).assert_unprocessable();
 ```
 
-Run everything with `spid3r magic test` — 30 automated suites keep the framework honest.
+Run everything with `spid3r magic test` — 34 automated suites keep the framework honest.
 
 ---
 
@@ -293,19 +286,21 @@ Five entrypoint barrels. Import the smallest one your app needs:
 
 ## ⚡ Performance
 
-Measured on the Spid3r v1.5.6 VM, all perf gates green (`spid3r magic bench --gate`):
+Measured on the Spid3r v1.7.5 VM, all perf gates green (`spid3r magic bench --gate`):
 
 | Benchmark | Throughput |
 |---|---:|
-| Route matching (200 routes) | ~250,000 ops/sec |
-| ModuleBus local calls | ~312,500 calls/sec |
-| JSON round-trip | 1,000,000 ops/sec |
-| Query compilation | ~65,000 ops/sec |
-| SpiderBD view render | ~50,000 renders/sec |
-| `insertMany` (SQLite) | ~200,000 rows/sec |
-| Full app lifecycle (`GET /health`) | ~41,600 req/sec |
+| Route matching (200 routes) | ~150k–220k ops/sec |
+| ModuleBus local calls | ~250k–280k calls/sec |
+| JSON round-trip | ~667k–1M ops/sec |
+| Query compilation | ~51k ops/sec |
+| SpiderBD view render | ~46k renders/sec |
+| `insertMany` (SQLite) | ~200k rows/sec |
+| Full app lifecycle (`core_app GET /health`) | ~52,600 ops/sec |
+| HTTP server `GET /health` (native reactor, VM `--jit=eager`) | ~24,000 req/sec |
+| HTTP server `GET /health` (native reactor, AOT `--release`) | ~31,400 req/sec |
 
-Full methodology and AOT (LLVM-23) numbers: [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md).
+Full methodology, HTTP load-test setup and AOT numbers: [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md).
 
 ---
 
@@ -322,7 +317,7 @@ spid3r magic docs                       # API docs (docs/build/api.html, --json)
 spid3r magic bench [--gate]             # Micro-benchmarks + performance gates
 
 # ─── Verify, health & hygiene ──────────────────────────────
-spid3r magic test                       # 30 suites (--filter/--differential)
+spid3r magic test                       # 34 suites (--filter/--differential)
 spid3r magic doctor [--fix] [--strict]  # Runtime, perms, APP_KEY, ini & DB check
 spid3r magic config:check               # Validate every config/*.mt file
 spid3r magic lint                       # Static checks
@@ -379,7 +374,7 @@ spid3r_web/
 | Document | What's Inside |
 |---|---|
 | [docs/GUIDE.md](docs/GUIDE.md) | End-to-end developer guide (routing, DB transactions, auth, JWT, views, APIs) |
-| [docs/LANGUAGE.md](docs/LANGUAGE.md) | Spid3r v1.5.6 language quick reference, idioms & SQLite setup |
+| [docs/LANGUAGE.md](docs/LANGUAGE.md) | Spid3r v1.7.5 language quick reference, idioms & SQLite setup |
 | [AGENTS.md](AGENTS.md) | Coding standards, Spid3r language traps & verification gates |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Layered architecture, module map & request lifecycle |
 | [docs/SECURITY.md](docs/SECURITY.md) | Threat model, CSRF, sessions, service HMAC & sandbox |
@@ -396,7 +391,7 @@ spid3r_web/
 Thank you for considering a contribution! The whole engineering constitution — architecture boundaries, language traps, and verification gates — lives in [AGENTS.md](AGENTS.md). Read it first, then:
 
 1. Fork & create your branch
-2. `spid3r magic lint && spid3r magic test` — keep all 33 suites green
+2. `spid3r magic lint && spid3r magic test` — keep all 34 suites green
 3. `spid3r magic bench --gate` — never regress a performance floor
 4. Open your pull request
 

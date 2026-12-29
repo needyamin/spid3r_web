@@ -123,6 +123,9 @@ deliverables/
 actionlint
 actionlint.exe
 shellcheck.exe
+# Local QA probes and scratch notes kept at the repo root
+/qa_*.mt
+/note.html
 
 
 # Compiled AOT distribution binaries

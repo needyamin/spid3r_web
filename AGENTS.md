@@ -1,7 +1,7 @@
 # Spid3rWeb v2.0 — AI Agent Constitution, Engineering Standards & Strict Guidelines
 
 > **Project:** **Spid3rWeb** (`v2.0.0`) — Ultra-fast, lightweight, zero-dependency MVC, REST API, and Microservice web framework built in **Spid3r** (`.mt` sources).  
-> **Target Runtime:** Spid3r `v1.5.6+` (Bytecode VM default · Tree-Walk semantic oracle · LLVM 23.1.0 AOT · `.matrixc` bytecode).  
+> **Target Runtime:** Spid3r `v1.7.5+` (Bytecode VM default · Tier-1 LLVM 23 ORC v2 JIT · Tree-Walk semantic oracle · LLVM 23.1.0 AOT · `.matrixc` bytecode · native multi-worker HTTP/1.1 reactor).  
 > **Core Principle:** *Maximum developer simplicity, minimum boilerplate, minimum overhead, and maximum execution speed.*
 
 Every AI coding agent working in this repository **MUST READ AND OBEY** every rule in this file without exception.
@@ -19,11 +19,11 @@ Every AI coding agent working in this repository **MUST READ AND OBEY** every ru
 
 ### 0.2 Verified Repository Ground Truth (Verify via Disk If Changed)
 - **Version:** `2.0.0` (`spider.toml` and `config/app.mt` MUST stay in sync; enforced by `tests/test_phase5_release.mt`)
-- **Source files:** `143` `.mt` files across `app/`, `bootstrap/`, `config/`, `database/`, `framework/`, `routes/`, `tests/`, `benchmarks/`, `examples/`, `tools/`, and root `server.mt` (plus extensionless `magic` CLI entry)
+- **Source files:** `151` `.mt` files across `app/`, `bootstrap/`, `config/`, `database/`, `framework/`, `routes/`, `tests/`, `benchmarks/`, `examples/`, `tools/`, and root `server.mt` (plus extensionless `magic` CLI entry)
 - **Layered entry barrels (`framework/*.mt`):** `5` (`Core.mt`, `Api.mt`, `Mvc.mt`, `Microservice.mt`, `Web.mt`)
 - **Framework subsystems (`framework/*/`):** `16` (`Auth`, `Cache`, `Console`, `Database`, `Events`, `Filesystem`, `Foundation`, `Http`, `Log`, `Mail`, `Microservice`, `Queue`, `Session`, `Testing`, `View`, `WebSocket`)
 - **Configuration namespaces (`config/*.mt`):** `14` (`13` core namespaces loaded by `Config.mt` + `1` opt-in `microservices.mt`)
-- **Automated test suites (`tests/test_*.mt`):** `33` (`25` core/regression suites + `8` v2.0 suites including concurrency, security, and Round-2 hardening regressions)
+- **Automated test suites (`tests/test_*.mt`):** `34` (`26` core/regression suites + `8` v2.0 suites including kernel isolation, concurrency, security, and Round-2 hardening regressions)
 - **Magic CLI commands (`framework/Console/ConsoleKernel.mt`):** `40` registered commands (`+ help`)
 - **Runnable examples (`examples/*/`):** `2` (`examples/task-api/main.mt`, `examples/microservice-demo/main.mt`)
 
@@ -39,15 +39,15 @@ Every AI coding agent working in this repository **MUST READ AND OBEY** every ru
 
 ## §1. Spid3r Language & Runtime Traps (MANDATORY BEFORE WRITING `.mt` CODE)
 
-Violating any of these Spid3r v1.5.6 runtime rules causes subtle compile errors, runtime failures, or AOT breakage:
+Violating any of these Spid3r v1.7.5 runtime rules causes subtle compile errors, runtime failures, or AOT breakage:
 
 1. **Direct-Export-Only `import` Rule (No Transitive Re-Exports):**
    - `import "X"` exposes **only** `public` symbols declared directly inside `X.mt`.
    - When building barrel modules (`Core.mt`, `Api.mt`, `Mvc.mt`, `Microservice.mt`, `Web.mt`), re-export helpers via thin `public fn` wrappers—and **never** shadow an imported symbol name with a local `public fn` of the exact same name (`error[semantic]: local 'X' shadows an imported binding`).
    - *Established pattern:* Underlying module exports `make_api_ok(...)` / `abort_http(...)`; barrels import it and export `public fn api_ok(...)` / `public fn abort(...)`.
-2. **`type_of(instance)` Returns Runtime Class Name (Spid3r v1.5.6 `LB-22`):**
+2. **`type_of(instance)` Returns Runtime Class Name (Spid3r v1.5.6+ `LB-22`):**
    - `type_of(new Response())` returns `"Response"` (the class name), **NOT** `"instance"`.
-   - Checking for a `Response` object: ALWAYS write `is_response(val)` (or `t == "Response" or t == "instance"`, compatible with both v1.5.6+ and v1.1.1).
+   - Checking for a `Response` object: ALWAYS write `is_response(val)` (or `t == "Response" or t == "instance"`, compatible with both v1.7.5+ and v1.1.1).
    - Checking for any generic user class instance: exclude primitives (`t != "null" and t != "bool" and t != "int" and t != "float" and t != "string" and t != "list" and t != "map" and t != "function" and t != "bytes"`).
 3. **String Interpolation `{...}` Trap:**
    - Spid3r interpolates `{expr}` inside every double-quoted string literal at compile time.
@@ -106,7 +106,11 @@ Compat    framework/Web.mt           Full-stack & v1.x backward-compatible conve
 - **`Application.mt`:**
   - Hot config values (`snap_is_prod`, `snap_session_cookie`, `snap_auto_hsts`, `snap_hsts_val`) MUST be snapshotted on `boot()` and refreshed only when `Config.version` changes. **NEVER** call `env()` or `Config.get()` unconditionally per request.
   - Route middleware lists MUST compile **once** into `route_entry.compiled_mw` and be invalidated only if `.middleware(...)` is called on the route or `app.middleware(...)` registers a new alias.
-  - Preserve the **0-middleware direct dispatch fast path**: when `global_middleware.len() == 0` and `compiled_mw.len() == 0`, bypass `Pipeline` completely.
+  - Preserve the **0-middleware direct dispatch fast path**: when `global_middleware.len() == 0` and `compiled_mw.len() == 0`, bypass `Pipeline` completely. **Never** register `CorsMiddleware` as a default global middleware — permissive CORS + `OPTIONS` preflight are applied inline in `handle_request` (`auto_cors_preflight_http`, `apply_auto_cors_headers`); a single Pipeline hop costs ~19µs/request on the VM.
+  - Static routes MUST use `router.match_static_entry(method, path)` (direct `RouteEntry`, no `{route, params}` map allocation) and fall back to `router.match_route(...)` only for dynamic/wildcard routes or when `global_middleware` is non-empty.
+  - Every `handle_request` return path MUST go through `finalize_http_response(...)` so inline CORS, session commit, and HSTS stay consistent.
+- **`Server.mt`:**
+  - `build_server_opts` MUST keep `access_log: false`, `keep_alive: true`, `pipelining` (default `true`), `max_requests_per_conn`, `workers` (0 = auto), and bind via `tcp_listen_opts` with `reuse_port` + `backlog` so the native reactor is used at full speed.
 - **`Config.mt`:**
   - All reads go through the O(1) `flat_cache`. Any write via `Config.set()` or `Config.load()` MUST clear `flat_cache` and increment `self.version` so downstream caches (`Response`, `Application`) automatically refresh.
 - **`Container.mt` & `ServiceProvider.mt`:**
@@ -192,14 +196,16 @@ Compat    framework/Web.mt           Full-stack & v1.x backward-compatible conve
 
 ### 4.2 Benchmark Verification & Regression Floors
 Any change touching routing, middleware, request/response lifecycle, `Config`, `Database/`, `View/`, or `ModuleBus` MUST be verified with `benchmarks/bench.mt --gate` (no speed claims without real measurements):
-- Reference v2.0 VM baselines (Spid3r v1.5.6, Windows 11 NVMe, `SPID3R_VIEW_CACHE=1`):
-  - `route_matching`: `~250,000 ops/sec` (gate floor `>= 20,000`)
-  - `query_compilation`: `~62,500–65,217 ops/sec` (gate floor `>= 4,000`)
-  - `view_render`: `~47,619–50,000 ops/sec` (gate floor `>= 1,500`)
-  - `sqlite_select`: `~6,666–6,976 ops/sec` (gate floor `>= 800`)
+- Reference v2.0 VM baselines (Spid3r v1.7.5, Windows 11 NVMe, `SPID3R_VIEW_CACHE=1`, SQLite WAL):
+  - `route_matching`: `~143,000–222,000 ops/sec` (gate floor `>= 50,000`)
+  - `query_compilation`: `~50,800–51,700 ops/sec` (gate floor `>= 10,000`)
+  - `json_roundtrip`: `~666,000–1,000,000 ops/sec` (gate floor `>= 60,000`)
+  - `view_render`: `~45,500–46,500 ops/sec` (gate floor `>= 8,000`)
+  - `sqlite_select`: `~5,000 ops/sec` (gate floor `>= 1,500`)
   - `sqlite_insertMany` ×200: `~200,000 rows/sec`
-  - `core_app` `GET /health`: `~41,666 ops/sec`
-  - `ModuleBus` local call: `~312,500 ops/sec`
+  - `core_app` `GET /health`: `~52,600 ops/sec`
+  - `ModuleBus` local call: `~250,000–278,000 ops/sec`
+  - HTTP `GET /health` (native reactor, keep-alive): `~21,000 req/sec` VM (`--jit=eager` ~24,000) · `~31,400 req/sec` AOT (`spid3r build --release`); bare native `HttpServer` reference on the same host/client is `~23,000 req/sec`
 
 ---
 
@@ -285,7 +291,7 @@ When a test or feature fails, diagnose systematically — **never guess blindly*
    - `unknown name 'X'` → check direct exports (remember §1 #1: `import` is non-transitive) OR check for accidental `{X}` string interpolation inside a string literal (§1 #3)!
    - `local 'X' shadows an imported binding` → rename internal helper (`make_X`) vs barrel export (`X`).
    - `circular import` → break the cycle via dependency inversion or a decoupled registry/hook (§1 #6).
-3. **Unexpected stringified objects / `json_parse` failing on `'R'` or `'M'`:** Check `type_of(val)` comparisons (§1 #2: Spid3r v1.5.6 returns `"Response"` / `"Model"`, not `"instance"`).
+3. **Unexpected stringified objects / `json_parse` failing on `'R'` or `'M'`:** Check `type_of(val)` comparisons (§1 #2: Spid3r v1.5.6+ returns `"Response"` / `"Model"`, not `"instance"`).
 4. **`no such table: users` / `sessions`:** Run `spid3r run magic migrate` first.
 5. **`APP_KEY is required in production`:** Set `env_set("APP_ENV", "testing")` and `env_set("APP_KEY", "...")` in isolated test `main()` functions, or generate `.env` via `spid3r run magic key:generate`.
 6. **`cannot load the SQLite library (sqlite3)`:** Set `SPID3R_SQLITE_PATH` (or `paths.sqlite_path` in `spid3r.ini`) to a valid `sqlite3.dll` / `libsqlite3.so`.

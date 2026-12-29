@@ -46,16 +46,16 @@ fn rm_tree(path: string) {
 }
 
 fn test_runtime_version_and_manifest() {
-    assert_eq(SPID3RWEB_VERSION, "1.1.1", "SPID3RWEB_VERSION");
-    assert_eq(MIN_SPID3R_VERSION, "1.1.1", "MIN_SPID3R_VERSION");
+    assert_eq(SPID3RWEB_VERSION, "2.0.0", "SPID3RWEB_VERSION");
+    assert_eq(MIN_SPID3R_VERSION, "1.7.5", "MIN_SPID3R_VERSION");
     assert_eq(Config.get("app.version", ""), "2.0.0", "config app.version");
-    assert_eq(Config.get("app.min_spid3r", ""), "1.1.1", "config app.min_spid3r");
+    assert_eq(Config.get("app.min_spid3r", ""), "1.7.5", "config app.min_spid3r");
 
-    let p1 = parse_semver("Version       1.1.1\nLanguage 1.1.1");
+    let p1 = parse_semver("Version       1.7.5\nLanguage 1.7.5");
     assert_eq(p1.len(), 3, "parse_semver parses banner text");
-    assert_true(version_at_least(p1, 1, 1, 1), "1.1.1 >= 1.1.1");
-    assert_true(not version_at_least(parse_semver("v1.1.0"), 1, 1, 1), "1.1.0 < 1.1.1");
-    assert_true(version_at_least(parse_semver("1.2.0-rc1"), 1, 1, 1), "1.2.0-rc1 >= 1.1.1");
+    assert_true(version_at_least(p1, 1, 7, 5), "1.7.5 >= 1.7.5");
+    assert_true(not version_at_least(parse_semver("v1.7.4"), 1, 7, 5), "1.7.4 < 1.7.5");
+    assert_true(version_at_least(parse_semver("1.8.0-rc1"), 1, 7, 5), "1.8.0-rc1 >= 1.7.5");
 
     let rt = check_min_runtime_version();
     assert_true(rt["ok"] == true, "active runtime meets MIN_SPID3R_VERSION");

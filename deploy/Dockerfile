@@ -9,7 +9,7 @@
 # ============================================================================
 FROM debian:bookworm-slim AS runtime
 
-ARG SPID3R_VERSION=1.1.1
+ARG SPID3R_VERSION=1.7.5
 ARG SPID3R_SHA256=""
 
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates libsqlite3-0 \

@@ -28,7 +28,7 @@ die()  { printf "%b\n" "${RED}error:${OFF} $*" >&2; exit 1; }
 
 # ---------- pinned release constants ----------
 SPID3R_REPO="needyamin/spid3r"
-SPID3R_VERSION="${SPID3R_VERSION:-1.1.1}"
+SPID3R_VERSION="${SPID3R_VERSION:-1.7.5}"
 SPID3R_SHA256="${SPID3R_SHA256:-}"
 RELEASE_BASE="https://github.com/$SPID3R_REPO/releases/download/v${SPID3R_VERSION}"
 APP_PORT="${SPID3R_PORT:-8000}"

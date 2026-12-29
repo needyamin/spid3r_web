@@ -64,13 +64,8 @@ public class Application {
         } else {
             Route
         };
-
-        if self.auto_json_cors {
-            self.global_middleware = [new CorsMiddleware()];
-        } else {
-            self.global_middleware = [];
-        }
-
+        // CORS / OPTIONS preflight is handled inline in handle_request — no default Pipeline.
+        self.global_middleware = [];
         self.env = resolve_app_env();
         self.debug = resolve_app_debug();
         self.container = new ServiceContainer();
@@ -81,7 +76,6 @@ public class Application {
         self.snap_session_cookie = "spid3r_session";
         self.snap_auto_hsts = true;
         self.snap_hsts_val = "";
-
         let me = self;
         self.container.instance("app", me);
         self.container.singleton("router", fn(_c) {
@@ -303,13 +297,28 @@ public class Application {
             }
             return ErrorRenderer.not_found(r);
         }
+        return self.dispatch_route_entry(r, match_result["route"], match_result["params"]);
+    }
 
-        let route_entry = match_result["route"];
-        r.params = match_result["params"];
+    private fn dispatch_entry_safe(self, route_entry: any, r: any) -> any {
+        try {
+            let raw_out = self.router.dispatch_entry(route_entry, r);
+            return coerce_app_output(raw_out);
+        } catch (e) {
+            if is_http_exception(e) {
+                return ErrorRenderer.http_error(r, e);
+            }
+            return ErrorRenderer.server_error(r, e);
+        }
+    }
+
+    private fn dispatch_route_entry(self, r: Request, route_entry: any, params: any = null) -> any {
+        if params != null {
+            r.params = params;
+        }
         if self.router.has_binders {
             r.bound_params = self.router.resolve_bindings(r.params);
         }
-
         // Pre-compile route middleware list once per RouteEntry (zero per-request parsing!)
         let mw_instances = route_entry.compiled_mw;
         if mw_instances == null {
@@ -323,33 +332,15 @@ public class Application {
             }
             route_entry.compiled_mw = mw_instances;
         }
-
         // Zero-allocation fast path when a route has no route-level middleware
         if mw_instances.len() == 0 {
-            try {
-                let raw_out = self.router.dispatch_entry(route_entry, r);
-                return coerce_app_output(raw_out);
-            } catch (e) {
-                if is_http_exception(e) {
-                    return ErrorRenderer.http_error(r, e);
-                }
-                return ErrorRenderer.server_error(r, e);
-            }
+            return self.dispatch_entry_safe(route_entry, r);
         }
-
         let route_pipeline = new Pipeline();
         route_pipeline.send(r).through(mw_instances);
         let me = self;
         return route_pipeline.then(fn(inner_req) {
-            try {
-                let raw_out = me.router.dispatch_entry(route_entry, inner_req);
-                return coerce_app_output(raw_out);
-            } catch (e) {
-                if is_http_exception(e) {
-                    return ErrorRenderer.http_error(inner_req, e);
-                }
-                return ErrorRenderer.server_error(inner_req, e);
-            }
+            return me.dispatch_entry_safe(route_entry, inner_req);
         });
     }
 
@@ -374,7 +365,10 @@ public class Application {
                     ErrorRenderer.http_error(req, parse_err)
                 );
             }
-            return ErrorRenderer.server_error(req, parse_err);
+            return self.finalize_http_response(
+                req,
+                ErrorRenderer.server_error(req, parse_err)
+            );
         }
 
         let max_b = int(req_cfg_snapshot()["max_body_bytes"]);
@@ -386,13 +380,16 @@ public class Application {
         }
 
         let m = req.method;
+        if self.auto_json_cors and m == "OPTIONS" {
+            return self.finalize_http_response(req, auto_cors_preflight_http());
+        }
         if self.serve_static_files and (m == "GET" or m == "HEAD") and is_static_prefix(req.path) {
             let static_res = try_serve_static(req.path, req, self.debug);
             if static_res != null {
-                return static_res.to_http();
+                return self.finalize_http_response(req, static_res.to_http());
             }
             if is_unsafe_path(req.path) {
-                return ErrorRenderer.not_found(req);
+                return self.finalize_http_response(req, ErrorRenderer.not_found(req));
             }
         }
 
@@ -402,23 +399,23 @@ public class Application {
             if origin != "" and not is_same_origin(req, origin) {
                 let plain = response("403 Forbidden — cross-origin request rejected", 403);
                 plain.headers["content-type"] = "text/plain";
-                return plain.to_http();
+                return self.finalize_http_response(req, plain.to_http());
             }
         }
 
         let has_global_mw = self.global_middleware.len() > 0;
-        let fast_match = if has_global_mw {
-            null
-        } else {
-            self.router.match_route(m, req.path)
-        };
-        if not has_global_mw and fast_match == null and self.router.fallback_handler == null {
+        let static_entry = null;
+        let fast_match = null;
+        if not has_global_mw {
+            static_entry = self.router.match_static_entry(m, req.path);
+            if static_entry == null {
+                fast_match = self.router.match_route(m, req.path);
+            }
+        }
+        if not has_global_mw and static_entry == null and fast_match == null and self.router.fallback_handler == null {
             return self.finalize_http_response(
                 req,
-                normalize_app_response(
-                    self.dispatch_matched_route(req, null),
-                    self.auto_json_cors
-                )
+                normalize_app_response(self.dispatch_matched_route(req, null))
             );
         }
 
@@ -431,13 +428,17 @@ public class Application {
             }
         }
         if self.csrf_enabled and is_mut and not csrf_valid(req) {
-            return ErrorRenderer.csrf_timeout(req);
+            return self.finalize_http_response(req, ErrorRenderer.csrf_timeout(req));
         }
 
         let final_response = null;
         try {
             if not has_global_mw {
-                final_response = self.dispatch_matched_route(req, fast_match);
+                if static_entry != null {
+                    final_response = self.dispatch_route_entry(req, static_entry);
+                } else {
+                    final_response = self.dispatch_matched_route(req, fast_match);
+                }
             } else {
                 let global_pipeline = new Pipeline();
                 let me = self;
@@ -448,9 +449,9 @@ public class Application {
             }
         } catch (e) {
             if is_http_exception(e) {
-                return ErrorRenderer.http_error(req, e);
+                return self.finalize_http_response(req, ErrorRenderer.http_error(req, e));
             }
-            return ErrorRenderer.server_error(req, e);
+            return self.finalize_http_response(req, ErrorRenderer.server_error(req, e));
         }
 
         if final_response == null {
@@ -459,16 +460,17 @@ public class Application {
             return self.finalize_http_response(req, empty.to_http());
         }
 
-        return self.finalize_http_response(
-            req,
-            normalize_app_response(final_response, self.auto_json_cors)
-        );
+        return self.finalize_http_response(req, normalize_app_response(final_response));
     }
 
     fn finalize_http_response(self, req: Request, http_map: map) -> map {
+        let out = http_map;
+        if self.auto_json_cors {
+            out = apply_auto_cors_headers(req.path, out);
+        }
         return finalize_app_http_response(
             req,
-            http_map,
+            out,
             self.snap_is_prod,
             self.snap_auto_hsts,
             self.snap_hsts_val

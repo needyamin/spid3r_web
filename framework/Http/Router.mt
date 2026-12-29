@@ -19,7 +19,6 @@ public class RouteEntry {
     public let arity;  // 0 = auto-probe once, 1 = fn(req), 2 = fn(req, res)
     public let meta;  // OpenAPI / docs metadata (summary, description, tags, body, responses, version)
     private let router_ref;
-
     fn new (method: string, path: string, handler, router_ref = null, arity: int = 0) {
         self.method = string(method).upper();
         self.path = path;
@@ -53,7 +52,6 @@ public class RouteEntry {
         self.compiled_mw = null;
         return self;
     }
-
     public fn name(self, n: string) -> RouteEntry {
         if self.router_ref != null {
             self.router_ref.register_named_route(self, n);
@@ -62,7 +60,6 @@ public class RouteEntry {
         }
         return self;
     }
-
     /// Attach OpenAPI / route documentation metadata (`summary`, `description`, `tags`, `body`, `query`, `responses`, `auth`).
     public fn doc(self, info: map) -> RouteEntry {
         if info != null and type_of(info) == "map" {
@@ -72,12 +69,10 @@ public class RouteEntry {
         }
         return self;
     }
-
     public fn summary(self, text: string) -> RouteEntry {
         self.meta["summary"] = text;
         return self;
     }
-
     public fn tags(self, tag_list: list) -> RouteEntry {
         self.meta["tags"] = tag_list;
         return self;
@@ -99,7 +94,6 @@ public class Router {
     private let param_binders;
     public let has_binders;
     public let fallback_handler;
-
     public fn register_named_route(self, entry: RouteEntry, n: string) {
         if self.group_name_prefix != "" {
             entry.route_name = "{self.group_name_prefix}{n}";
@@ -110,11 +104,9 @@ public class Router {
             self.named_routes[entry.route_name] = entry;
         }
     }
-
     fn new () {
         self.clear();
     }
-
     public fn clear(self) -> Router {
         self.routes_list = [];
         self.static_flat = {
@@ -138,13 +130,11 @@ public class Router {
         self.fallback_handler = null;
         return self;
     }
-
     public fn bind(self, param: string, resolver: any) -> Router {
         self.param_binders[string(param)] = resolver;
         self.has_binders = true;
         return self;
     }
-
     public fn resolve_bindings(self, params: any) -> map {
         let bound = {
         };
@@ -160,12 +150,10 @@ public class Router {
         }
         return bound;
     }
-
     public fn fallback(self, handler: any) -> Router {
         self.fallback_handler = handler;
         return self;
     }
-
     public fn match_any(self, methods: list, path: string, handler: any) -> RouteEntry {
         let entry = null;
         for m in methods {
@@ -345,7 +333,6 @@ public class Router {
         if options.has("version") {
             self.group_meta["version"] = options["version"];
         }
-
         // Supports both `fn() { ... }` and `fn(r) { ... }` group callbacks.
         // Restores group prefix/middleware/meta in `finally` even if either throws.
         try {
@@ -371,7 +358,6 @@ public class Router {
         }
         return self;
     }
-
     public fn url(self, name: string, params: any = null) -> string {
         let entry = null;
         if self.named_routes.has(name) {
@@ -388,6 +374,25 @@ public class Router {
             throw "Router: named route '{name}' is not defined";
         }
         return build_route_url(entry, name, params);
+    }
+    /// O(1) static route lookup returning the RouteEntry directly (null when unmatched).
+    public fn match_static_entry(self, method: string, request_path: string) -> any {
+        let m = method;
+        if m.len() > 7 and m != "OPTIONS" {
+            m = string(m).upper();
+        }
+        let tp = request_path;
+        if tp.len() > 1 and tp.ends_with("/") {
+            tp = tp.slice(0, tp.len() - 1);
+        }
+        let skey = m + " " + tp;
+        if self.static_flat.has(skey) {
+            return self.static_flat[skey];
+        }
+        if m == "HEAD" and self.static_flat.has("GET " + tp) {
+            return self.static_flat["GET " + tp];
+        }
+        return null;
     }
 
     public fn match_route(self, method: string, request_path: string) -> any {

@@ -2,10 +2,11 @@
 // Framework & minimum Spid3r runtime version policy and boot verification.
 
 /// Current Spid3rWeb framework release version.
-public const SPID3RWEB_VERSION = "1.1.1";
+public const SPID3RWEB_VERSION = "2.0.0";
 
-/// Minimum required Spid3r language runtime version.
-public const MIN_SPID3R_VERSION = "1.1.1";
+/// Minimum required Spid3r language runtime version (1.7.5+: native HTTP reactor,
+/// Tier-1 ORC JIT, tcp_read_into/tcp_write_from, YamGC 3.0).
+public const MIN_SPID3R_VERSION = "1.7.5";
 
 /// Parse the first X.Y.Z semver triple found in runtime or manifest text.
 public fn parse_semver(ver_text: string) -> list {
@@ -75,26 +76,41 @@ fn resolve_runtime_bin(explicit_bin: string = "") -> string {
 }
 
 /// Verify the active Spid3r runtime meets MIN_SPID3R_VERSION when queryable.
+/// Prefers the in-process runtime version (correct for AOT binaries too) and
+/// falls back to `spid3r --version` only when `spid3rinfo` is unavailable.
 public fn check_min_runtime_version(spid3r_bin: string = "") -> map {
     let bin = resolve_runtime_bin(spid3r_bin);
     let parsed = [];
     let raw_out = "";
     try {
-        let res = exec_capture(bin, ["--version"], null);
-        if res.is_ok() {
-            let info = res.unwrap();
-            if int(info["code"]) == 0 {
-                raw_out = string(info["stdout"]).trim();
+        let info = spid3rinfo("map");
+        if type_of(info) == "map" and info.has("Spid3r") {
+            let sec = info["Spid3r"];
+            if type_of(sec) == "map" and sec.has("Spid3r version") {
+                raw_out = "Version " + string(sec["Spid3r version"]);
                 parsed = parse_semver(raw_out);
             }
         }
-    } catch (_e) {
-        return {
-            "checked": false,
-            "ok": true,
-            "version": "",
-            "required": MIN_SPID3R_VERSION
-        };
+    } catch (_ie) {
+    }
+    if parsed.len() < 3 {
+        try {
+            let res = exec_capture(bin, ["--version"], null);
+            if res.is_ok() {
+                let info = res.unwrap();
+                if int(info["code"]) == 0 {
+                    raw_out = string(info["stdout"]).trim();
+                    parsed = parse_semver(raw_out);
+                }
+            }
+        } catch (_e) {
+            return {
+                "checked": false,
+                "ok": true,
+                "version": "",
+                "required": MIN_SPID3R_VERSION
+            };
+        }
     }
     if parsed.len() < 3 {
         return {
@@ -105,7 +121,11 @@ public fn check_min_runtime_version(spid3r_bin: string = "") -> map {
         };
     }
     let ver_str = string(parsed[0]) + "." + string(parsed[1]) + "." + string(parsed[2]);
-    let ok = version_at_least(parsed, 1, 1, 1);
+    let req = parse_semver(MIN_SPID3R_VERSION);
+    let ok = false;
+    if req.len() >= 3 {
+        ok = version_at_least(parsed, int(req[0]), int(req[1]), int(req[2]));
+    }
     return {
         "checked": true,
         "ok": ok,

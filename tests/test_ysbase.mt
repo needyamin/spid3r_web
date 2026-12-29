@@ -22,13 +22,20 @@ fn test_default_driver_is_ysbase() {
     if file_exists(".env") {
         let env_txt = "\n" + read_file(".env").unwrap_or("");
         if env_txt.contains("\nSPID3R_DB_DRIVER=sqlite") or env_txt.contains("\nSPID3R_DB_DRIVER=postgres") or env_txt.contains("\nSPID3R_DB_DRIVER=mysql") {
-            if prev != "" { env_set("SPID3R_DB_DRIVER", prev); }
+            if prev != "" {
+                env_set("SPID3R_DB_DRIVER", prev);
+            }
             println("  [SKIP] test_default_driver_is_ysbase (project .env overrides driver)");
             return;
         }
     }
-    assert(mgr.driver_name() == "ysbase", "default driver must be ysbase, got " + mgr.driver_name());
-    if prev != "" { env_set("SPID3R_DB_DRIVER", prev); }
+    assert(
+        mgr.driver_name() == "ysbase",
+        "default driver must be ysbase, got " + mgr.driver_name()
+    );
+    if prev != "" {
+        env_set("SPID3R_DB_DRIVER", prev);
+    }
     println("  [PASS] test_default_driver_is_ysbase");
 }
 
@@ -48,7 +55,13 @@ fn test_ysbase_blueprint_ddl() {
     bp.intArray("tags").nullable();
     bp.textArray("labels").nullable();
     bp.ginIndex("idx_docs_fts", ["search_doc"]);
-    bp.vectorIndex("idx_docs_vec", "embedding", "hnsw", "vector_l2_ops", "m = 8, ef_construction = 32");
+    bp.vectorIndex(
+        "idx_docs_vec",
+        "embedding",
+        "hnsw",
+        "vector_l2_ops",
+        "m = 8, ef_construction = 32"
+    );
 
     let sql = bp.to_sql("ys_docs", "ysbase");
     assert(sql.contains("id SERIAL PRIMARY KEY"), "ysbase id -> SERIAL PRIMARY KEY");
@@ -69,12 +82,12 @@ fn test_ysbase_blueprint_ddl() {
 
 fn test_ysbase_query_builder_sql() {
     let q = DB.table("ys_docs")
-        .whereJsonContains("meta", "{\"active\":true}")
-        .whereJsonHasKey("meta", "owner")
-        .whereFullText("search_doc", "spid3r yamos")
-        .whereWithinBox("loc", "(10,10),(0,0)")
-        .orderByVectorDistance("embedding", "[1,2,3]", "cosine")
-        .limit(5);
+    .whereJsonContains("meta", "{\"active\":true}")
+    .whereJsonHasKey("meta", "owner")
+    .whereFullText("search_doc", "spid3r yamos")
+    .whereWithinBox("loc", "(10,10),(0,0)")
+    .orderByVectorDistance("embedding", "[1,2,3]", "cosine")
+    .limit(5);
     let built = q.build_select_sql();
     let sql = built["sql"];
     assert(sql.contains("meta @> ?::jsonb"), "jsonb @> operator");
@@ -88,6 +101,10 @@ fn test_ysbase_query_builder_sql() {
 
 fn test_ysbase_live() {
     let mgr = new DatabaseManager();
+    if mgr.driver_name() != "ysbase" {
+        println("  [SKIP] test_ysbase_live (driver is " + mgr.driver_name() + ")");
+        return;
+    }
     let alive = false;
     try {
         alive = mgr.ping();
@@ -110,7 +127,13 @@ fn test_ysbase_live() {
         t.tsvector("tsv").nullable();
         t.point("loc").nullable();
         t.ginIndex("idx_spid3r_ys_tsv", ["tsv"]);
-        t.vectorIndex("idx_spid3r_ys_emb", "emb", "hnsw", "vector_l2_ops", "m = 8, ef_construction = 16");
+        t.vectorIndex(
+            "idx_spid3r_ys_emb",
+            "emb",
+            "hnsw",
+            "vector_l2_ops",
+            "m = 8, ef_construction = 16"
+        );
     });
 
     let id1 = DB.table("spid3r_ys_items").insert({
@@ -136,7 +159,10 @@ fn test_ysbase_live() {
     assert(frows.len() == 1 and frows[0]["name"] == "alpha", "live FTS GIN @@ query");
 
     let grows = DB.table("spid3r_ys_items").whereWithinBox("loc", "(10,10),(0,0)").get();
-    assert(grows.len() == 1 and grows[0]["name"] == "alpha", "live geo point <@ box query");
+    assert(
+        grows.len() == 1 and grows[0]["name"] == "alpha",
+        "live geo point <@ box query"
+    );
 
     let vrows = DB.table("spid3r_ys_items").orderByVectorDistance("emb", "[0,0.9,0]", "l2").limit(1).get();
     assert(vrows.len() == 1 and vrows[0]["name"] == "beta", "live vector kNN L2 query");
@@ -168,10 +194,15 @@ fn test_ysbase_resp_cache_live() {
         return;
     }
     assert(cs.driver_name() == "ysbase", "cache driver name is ysbase");
-    assert(cs.put("k1", {"hello": "world", "n": 42}, 60), "RESP SET EX ok");
+    assert(cs.put("k1", {
+        "hello": "world", "n": 42
+    }, 60), "RESP SET EX ok");
     assert(cs.has("k1"), "RESP EXISTS true");
     let v = cs.get("k1", null);
-    assert(v != null and v["hello"] == "world" and int(v["n"]) == 42, "RESP GET JSON roundtrip");
+    assert(
+        v != null and v["hello"] == "world" and int(v["n"]) == 42,
+        "RESP GET JSON roundtrip"
+    );
     assert(not cs.add("k1", "dup", 60), "RESP SET NX rejects existing key");
     assert(cs.add("k2", "fresh", 60), "RESP SET NX accepts new key");
     assert(cs.seconds_left("k2") > 0, "RESP TTL positive");

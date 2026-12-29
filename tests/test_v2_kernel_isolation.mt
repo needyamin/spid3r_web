@@ -4,6 +4,7 @@
 
 import "framework/Core";
 import "framework/Foundation/Config";
+import "framework/Foundation/Application";
 
 fn assert_eq(actual: any, expected: any, label: string) {
     if string(actual) != string(expected) {
@@ -140,6 +141,41 @@ fn test_versioned_api_group_and_resource_options() {
     println("  [PASS] test_versioned_api_group_and_resource_options");
 }
 
+fn test_inline_cors_preflight_and_static_fast_path() {
+    // Default app: CORS is applied inline (no default global Pipeline middleware).
+    let app = new Application(".", {
+        "isolated": true
+    });
+    app.get("/health", fn(_req) {
+        return api_ok({
+            "status": "ok"
+        });
+    });
+    app.get("/api/plain", fn(_req) {
+        return send_text("plain");
+    });
+    app.post("/echo/:id", fn(req) {
+        return api_ok({
+            "id": req.int("id")
+        });
+    });
+    assert_eq(app.global_middleware.len(), 0, "no default global middleware");
+    let c = test_client(app);
+    c.get("/health").assert_ok().assert_header("access-control-allow-origin", "*");
+    c.get("/api/plain").assert_ok().assert_header("access-control-allow-origin", "*");
+    let pre = c.request("OPTIONS", "/health");
+    assert_eq(pre.status, 204, "OPTIONS preflight returns 204");
+    pre.assert_header("access-control-allow-origin", "*");
+    pre.assert_header("access-control-allow-methods", "GET, POST, PUT, DELETE, PATCH, OPTIONS");
+    // Static-route fast path + HEAD fallback still work.
+    c.get("/health").assert_ok().assert_json_path("status", "ok");
+    c.request("HEAD", "/health").assert_ok();
+    // Dynamic param route still matches through the full matcher.
+    c.post_json("/echo/7", {
+    }).assert_ok().assert_json_path("id", 7);
+    println("  [PASS] test_inline_cors_preflight_and_static_fast_path");
+}
+
 fn main() -> int {
     println("\n=== Running v2.0 Phase 1 Kernel & Isolation Suite ===");
     test_multi_app_isolation();
@@ -147,6 +183,7 @@ fn main() -> int {
     test_precompiled_middleware_only_instantiated_once();
     test_config_flat_cache_invalidation();
     test_versioned_api_group_and_resource_options();
+    test_inline_cors_preflight_and_static_fast_path();
     println("=== All Phase 1 Kernel Tests Passed! ===\n");
     return 0;
 }

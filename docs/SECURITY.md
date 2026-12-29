@@ -1,6 +1,6 @@
 # Spid3rWeb Security Architecture & Operations Guide
 
-**Verified against:** Spid3r `v1.1.1+` · **Modules:** `config/{security,upload,http,auth}.mt`, `framework/Foundation/{Config,Env,RuntimeVersion}.mt`, `framework/Http/{CookieJar,Csrf,StaticFiles,RequestParser,Response,Middleware}.mt`, `framework/Auth/{Hash,Jwt,Auth}.mt`, `spid3r.ini.example`
+**Verified against:** Spid3r `v1.7.5+` · **Modules:** `config/{security,upload,http,auth}.mt`, `framework/Foundation/{Config,Env,RuntimeVersion}.mt`, `framework/Http/{CookieJar,Csrf,StaticFiles,RequestParser,Response,Middleware}.mt`, `framework/Auth/{Hash,Jwt,Auth}.mt`, `spid3r.ini.example`
 
 ---
 
@@ -55,7 +55,7 @@ And pair with container/OS isolation (`USER spid3r`, unprivileged Linux UID, `--
 | Control | Implementation | Notes |
 |---|---|---|
 | **Fail-closed `APP_ENV` / `APP_KEY`** | `Config.mt`, `Application.check_production_ready()` | `APP_ENV` defaults to `"production"` (`debug = false`). Production refuses to start if `APP_KEY` / `SPID3R_APP_KEY` is missing, `< 16` chars, or a known placeholder. Run `spid3r magic key:generate`. |
-| **Runtime minimum check** | `RuntimeVersion.mt` | Verifies Spid3r runtime >= `1.1.1` when CLI binary is inspectable; skipped cleanly in standalone AOT or when `exec_capture` is disabled. |
+| **Runtime minimum check** | `RuntimeVersion.mt` | Verifies the active Spid3r runtime >= `1.7.5` via in-process `spid3rinfo("map")["Spid3r"]["Spid3r version"]` (correct for AOT binaries too), falling back to `spid3r --version` only when `spid3rinfo` is unavailable; fails closed at boot on older runtimes. |
 | **Password hashing** | `Hash.mt`, `config/auth.mt`, `Auth.mt` | Defaults to **Argon2id** (`m=19456`, `t=2`, `p=1`) with **Bcrypt** verification compatibility and automatic `Hash.needs_rehash()` upgrade on successful login. |
 | **RFC 6265 cookies** | `CookieJar.mt`, `Response.mt` | Validates cookie token names, control chars/semicolons, path leading `/`, emits separate `Set-Cookie` headers, and sets `Secure` automatically on HTTPS / production. |
 | **Security headers & CSP** | `config/security.mt`, `Response.mt`, `Application.mt` | Default strict CSP (`default-src 'self'; object-src 'none'; frame-ancestors 'none'`), `nosniff`, `SAMEORIGIN`, `COOP`, `Permissions-Policy`, per-route `.csp()`/`.security_headers()`, and automatic production TLS HSTS. |

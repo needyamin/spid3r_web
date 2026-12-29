@@ -46,6 +46,11 @@ public let config_http = {
     "max_headers": _http_env_int("SPID3R_NET_MAX_HEADERS", 64),
     "timeout_ms": _http_env_int("SPID3R_NET_TIMEOUT_MS", 30_000),
     "keepalive_ms": _http_env_int("SPID3R_NET_KEEPALIVE_MS", 5_000),
+    // Native HTTP reactor tuning: 0 workers = auto (CPU cores, clamped 1..16 by Spid3r).
+    "workers": _http_env_int("SPID3R_HTTP_WORKERS", 0),
+    "pipelining": true,
+    "max_requests_per_conn": _http_env_int("SPID3R_HTTP_MAX_REQUESTS_PER_CONN", 100),
+    "backlog": _http_env_int("SPID3R_HTTP_BACKLOG", 4096),
     // Route prefix treated as JSON API by default (used by ErrorRenderer & Request.wants_json).
     "api_prefix": "/api/"
 };

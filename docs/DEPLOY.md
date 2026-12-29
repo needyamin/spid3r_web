@@ -1,6 +1,6 @@
 # Spid3rWeb Deployment & Operations Guide
 
-**Minimum runtime:** Spid3r `v1.1.1+` · **Health endpoint:** `GET /health` · **Artifacts:** `deploy/{Dockerfile,docker-compose.yml,nginx.conf,Caddyfile}`
+**Minimum runtime:** Spid3r `v1.7.5+` · **Health endpoint:** `GET /health` · **Artifacts:** `deploy/{Dockerfile,docker-compose.yml,nginx.conf,Caddyfile}`
 
 ---
 
@@ -10,7 +10,7 @@
 |---|---|---|---|
 | **Native LLVM AOT (Recommended)** | `spid3r magic build --release --bundle -o dist/spid3rweb` | Standalone Linux/Windows HTTP servers (`spid3rweb --port 8000`) | None (ships compiled machine code + `public/`, `resources/`) |
 | **Compiled Bytecode (`.matrixc`)** | `spid3r magic build --bytecode-only -o dist/server.matrixc` | Environments enforcing `spid3r exec --sandbox`, `--budget`, or `spid3r.ini` limits without shipping `.mt` source | Spid3r VM runtime (`spid3r exec dist/server.matrixc`) |
-| **Container Image (Docker)** | `docker build -f deploy/Dockerfile -t spid3rweb:latest .` | Reproducible cloud / Compose deployments with pinned `v1.1.1` SHA-256 verification and `USER spid3r` isolation | Docker / OCI runtime |
+| **Container Image (Docker)** | `docker build -f deploy/Dockerfile -t spid3rweb:latest .` | Reproducible cloud / Compose deployments with pinned `v1.7.5` SHA-256 verification and `USER spid3r` isolation | Docker / OCI runtime |
 | **Bundled GUI Payload (`--bundle-runtime`)** | `spid3r magic build --bytecode --bundle-runtime --embed public/index.html -o dist/app` | Hybrid desktop apps launched via `spid3r gui --payload` (uses `run_payload_strict()` + SHA-256 cached runtime extraction) | Self-contained (`spid3r` embedded; requires an `--embed` HTML UI) |
 
 > **Important note on `--bundle-runtime`:** In Spid3r `v1.1.1`, `spid3r build --bytecode --bundle-runtime` builds a `run_payload_strict()` launcher that invokes `spid3r gui --payload` and requires an embedded HTML entrypoint. For headless HTTP APIs and web servers, deploy either the **Native LLVM AOT binary** (`--release`), **Docker**, or `spid3r exec <file>.matrixc`.
@@ -53,6 +53,13 @@ APP_ENV=production APP_KEY="hex:..." ./spid3rweb --port 8000 --root .
 
 Native TLS can be enabled directly when terminating TLS in-process (`app.listen_tls` / `--tls --cert ... --key ...`), or delegated to Nginx / Caddy.
 
+**Runtime tuning (Spid3r 1.7.5 native HTTP reactor):**
+- `SPID3R_HTTP_WORKERS` (`http.workers`, default `0` = auto CPU cores clamped 1..16) — reactor worker threads.
+- `http.pipelining` (default `true`) and `http.max_requests_per_conn` (default `100`) — HTTP/1.1 keep-alive/pipelining batching.
+- `http.backlog` (default `4096`) + `reuse_port` (Linux) — listener queue and `SO_REUSEPORT` sharding.
+- `spid3r.ini` `[jit] enabled = "auto"` — Tier-1 LLVM ORC v2 JIT for hot VM functions/loops; AOT binaries (`--release`) already run native code.
+- Measured `GET /health` on the native reactor (keep-alive, same host/client): ~21,000 req/sec VM (~24,000 with `--jit=eager`) and ~31,400 req/sec AOT `--release`.
+
 ---
 
 ## 4. Reverse Proxies & TLS Termination
@@ -84,8 +91,8 @@ cp .env.example .env
 chmod 0600 .env
 spid3r magic key:generate
 
-# Build image (installs pinned Spid3r v1.1.1 tarball verified by SHA-256, runs as USER spid3r)
-docker build -f deploy/Dockerfile -t spid3rweb:v1.1.1 .
+# Build image (installs pinned Spid3r v1.7.5 tarball verified by SHA-256, runs as USER spid3r)
+docker build -f deploy/Dockerfile -t spid3rweb:v1.7.5 .
 
 # Run full Compose stack (App + MySQL 8 + PostgreSQL 16; DB ports stay internal)
 docker compose -f deploy/docker-compose.yml up --build -d

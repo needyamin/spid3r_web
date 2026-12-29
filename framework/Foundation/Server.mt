@@ -19,8 +19,15 @@ public fn resolve_bind_host(host: string) -> string {
 public fn build_server_opts(server_opts: any, is_tls: bool) -> map {
     let drain_ms = int(Config.get("http.drain_ms", 2_000));
     let opts = {
-        "access_log": false, "keep_alive": true, "drain_ms": drain_ms
+        "access_log": false,
+        "keep_alive": true,
+        "pipelining": Config.get("http.pipelining", true) == true,
+        "drain_ms": drain_ms
     };
+    let workers = int(Config.get("http.workers", 0));
+    if workers > 0 {
+        opts["workers"] = workers;
+    }
     let max_body = int(Config.get("http.max_body_bytes", 2_097_152));
     if max_body > 0 {
         opts["max_body_bytes"] = max_body;
@@ -36,6 +43,10 @@ public fn build_server_opts(server_opts: any, is_tls: bool) -> map {
     let keepalive_ms = int(Config.get("http.keepalive_ms", 5_000));
     if keepalive_ms > 0 {
         opts["idle_timeout_ms"] = keepalive_ms;
+    }
+    let max_reqs = int(Config.get("http.max_requests_per_conn", 100));
+    if max_reqs > 0 {
+        opts["max_requests_per_conn"] = max_reqs;
     }
     if is_tls {
         opts["tls"] = true;
@@ -53,7 +64,11 @@ public fn listen_http(app: any, port: int = 8000, host: string = "", server_opts
     app.check_production_ready();
     let bind_host = resolve_bind_host(host);
     app.boot();
-    let r = tcp_listen("{bind_host}:{port}");
+    let listen_addr = "{bind_host}:{port}";
+    let backlog = int(Config.get("http.backlog", 4096));
+    let r = tcp_listen_opts(listen_addr, {
+        "reuse_port": not listen_addr.ends_with(":0"), "backlog": backlog
+    });
     if r.is_err() {
         throw r.unwrap_err();
     }

@@ -129,19 +129,32 @@ public fn is_text_content_type(ct: string) -> bool {
 
 // URL prefixes served as static assets from public/
 public fn is_static_prefix(path: string) -> bool {
-    let prefixes = [
-    "/css/",
-    "/js/",
-    "/assets/",
-    "/images/",
-    "/fonts/",
-    "/vendor/",
-    "/uploads/"
-    ];
-    for p in prefixes {
-        if path.starts_with(p) {
-            return true;
-        }
+    // Allocation-free prefix check (hot path on every GET/HEAD when static serving is enabled).
+    if path.len() < 5 {
+        return false;
+    }
+    let raw = bytes(path);
+    let c = raw.get(1);
+    if c == 99 {
+        return path.starts_with("/css/");
+    }
+    if c == 106 {
+        return path.starts_with("/js/");
+    }
+    if c == 97 {
+        return path.starts_with("/assets/");
+    }
+    if c == 105 {
+        return path.starts_with("/images/");
+    }
+    if c == 102 {
+        return path.starts_with("/fonts/");
+    }
+    if c == 118 {
+        return path.starts_with("/vendor/");
+    }
+    if c == 117 {
+        return path.starts_with("/uploads/");
     }
     return false;
 }

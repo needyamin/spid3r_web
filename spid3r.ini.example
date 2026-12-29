@@ -1,9 +1,9 @@
-# Spid3rWeb production runtime guardrails for Spid3r v1.1.1+
+# Spid3rWeb production runtime guardrails for Spid3r v1.7.5+
 # Copy to `spid3r.ini` in the project root (or manage live via `spid3r-control`).
 # Every key below is verified against `spid3r config list` / `spid3r config validate`.
 
 [spid3r]
-# Bytecode VM is the default engine in v1.1.1+ ("vm" | "tree")
+# Bytecode VM is the default engine in v1.7.5+ ("vm" | "tree")
 engine = vm
 # Worker thread pool ceiling and shared ready-queue cap
 max_workers = 256
@@ -23,6 +23,10 @@ max_headers = 64
 # Note: connection limits are bounded by spid3r.max_workers / reverse proxy.
 # Database driver timeouts live in framework/Database/Connection.mt
 # (SQLite busy_timeout=5000, PostgreSQL statement_timeout=30000).
+
+[jit]
+# Tier-1 LLVM 23 ORC v2 LLJIT for hot VM functions/loops (auto | eager | off)
+enabled = "auto"
 
 [runtime]
 # Soft memory limit in MiB for the script-value heap (0 = unlimited)

@@ -1,6 +1,6 @@
 # Spid3rWeb v2.0 — Architecture & Technical Reference
 
-**Version:** `2.0.0` · **Source Extension:** `.mt` (bytecode output: `.matrixc`) · **Verified against:** Spid3r `v1.5.6` (Bytecode VM + Tree-Walk oracle + LLVM 23 AOT) · **Related docs:** [Security Guide](SECURITY.md) · [Driver Support Matrix](DRIVERS.md) · [Deploy Guide](DEPLOY.md)
+**Version:** `2.0.0` · **Source Extension:** `.mt` (bytecode output: `.matrixc`) · **Verified against:** Spid3r `v1.7.5` (Bytecode VM + Tier-1 ORC JIT + Tree-Walk oracle + LLVM 23 AOT + native HTTP/1.1 reactor) · **Related docs:** [Security Guide](SECURITY.md) · [Driver Support Matrix](DRIVERS.md) · [Deploy Guide](DEPLOY.md)
 
 ---
 

@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  SPID3R_VERSION: "1.1.1"
+  SPID3R_VERSION: "1.7.5"
   SPID3R_PATH: .
 
 jobs:

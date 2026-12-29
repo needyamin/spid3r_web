@@ -1,6 +1,7 @@
 // framework/Foundation/AppKernelHelpers.mt
 // Response coercion, normalization, finalization, and middleware resolution helpers for Application.
 
+import "http";
 import "framework/Http/Response";
 import "framework/Http/Middleware";
 
@@ -68,54 +69,76 @@ public fn coerce_app_output(res: any) -> any {
     return txt;
 }
 
-public fn normalize_app_response(res: any, auto_json_cors: bool) -> map {
+public fn normalize_app_response(res: any) -> map {
     let coerced = coerce_app_output(res);
-    let out = null;
     if type_of(coerced) == "map" and coerced.has("status") and coerced.has("headers") {
-        out = coerced;
-    } else {
-        out = coerced.to_http();
+        return coerced;
     }
-    if auto_json_cors and out.has("headers") and out["headers"] != null {
-        let hdrs = out["headers"];
-        let ht = type_of(hdrs);
-        if ht == "map" {
-            if not hdrs.has("access-control-allow-origin") and hdrs.has("content-type") {
-                if string(hdrs["content-type"]).contains("application/json") {
-                    hdrs["access-control-allow-origin"] = "*";
-                    hdrs["access-control-allow-methods"] = "GET, POST, PUT, DELETE, PATCH, OPTIONS";
-                    hdrs["access-control-allow-headers"] = "content-type, authorization, x-requested-with";
+    return coerced.to_http();
+}
+
+/// Attach permissive CORS headers to JSON and `/api/` responses when not already set.
+public fn apply_auto_cors_headers(req_path: string, http_map: map) -> map {
+    if type_of(http_map) != "map" or not http_map.has("headers") or http_map["headers"] == null {
+        return http_map;
+    }
+    let hdrs = http_map["headers"];
+    let ht = type_of(hdrs);
+    if ht == "map" {
+        if hdrs.has("access-control-allow-origin") {
+            return http_map;
+        }
+        let ct = "";
+        if hdrs.has("content-type") {
+            ct = string(hdrs["content-type"]);
+        }
+        if not req_path.starts_with("/api/") and not ct.contains("application/json") {
+            return http_map;
+        }
+        hdrs["access-control-allow-origin"] = "*";
+        hdrs["access-control-allow-methods"] = "GET, POST, PUT, DELETE, PATCH, OPTIONS";
+        hdrs["access-control-allow-headers"] = "content-type, authorization, x-requested-with, x-csrf-token";
+        return http_map;
+    }
+    if ht == "list" {
+        let has_acao = false;
+        let is_json = false;
+        for entry in hdrs {
+            if type_of(entry) == "map" and entry.has("name") and entry.has("value") {
+                let lk = string(entry["name"]).lower();
+                if lk == "access-control-allow-origin" {
+                    has_acao = true;
+                } elif lk == "content-type" and string(entry["value"]).contains("application/json") {
+                    is_json = true;
                 }
-            }
-        } elif ht == "list" {
-            let has_acao = false;
-            let ct = "";
-            for entry in hdrs {
-                if type_of(entry) == "map" and entry.has("name") and entry.has("value") {
-                    let lk = string(entry["name"]).lower();
-                    if lk == "access-control-allow-origin" {
-                        has_acao = true;
-                    } elif lk == "content-type" {
-                        ct = string(entry["value"]);
-                    }
-                }
-            }
-            if not has_acao and ct.contains("application/json") {
-                append_http_header(out, "access-control-allow-origin", "*");
-                append_http_header(
-                    out,
-                    "access-control-allow-methods",
-                    "GET, POST, PUT, DELETE, PATCH, OPTIONS"
-                );
-                append_http_header(
-                    out,
-                    "access-control-allow-headers",
-                    "content-type, authorization, x-requested-with"
-                );
             }
         }
+        if not has_acao and (is_json or req_path.starts_with("/api/")) {
+            append_http_header(http_map, "access-control-allow-origin", "*");
+            append_http_header(
+                http_map,
+                "access-control-allow-methods",
+                "GET, POST, PUT, DELETE, PATCH, OPTIONS"
+            );
+            append_http_header(
+                http_map,
+                "access-control-allow-headers",
+                "content-type, authorization, x-requested-with, x-csrf-token"
+            );
+        }
     }
-    return out;
+    return http_map;
+}
+
+/// Standard 204 preflight response for permissive CORS (`OPTIONS`).
+public fn auto_cors_preflight_http() -> map {
+    let hdrs = {
+        "content-type": "text/plain; charset=utf-8",
+        "access-control-allow-origin": "*",
+        "access-control-allow-methods": "GET, POST, PUT, DELETE, PATCH, OPTIONS",
+        "access-control-allow-headers": "content-type, authorization, x-requested-with, x-csrf-token"
+    };
+    return http_response(204, hdrs, "");
 }
 
 public fn finalize_app_http_response(
