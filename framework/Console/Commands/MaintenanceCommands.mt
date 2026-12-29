@@ -72,7 +72,9 @@ public class CacheGcCommand {
             db_n = 0;
         }
         DB.close();
-        println("[Cache] Garbage-collected expired entries (memory={mem_n}, file={file_n}, database={db_n}).");
+        println(
+            "[Cache] Garbage-collected expired entries (memory={mem_n}, file={file_n}, database={db_n})."
+        );
         return 0;
     }
 }
@@ -93,7 +95,9 @@ public class DbBackupCommand {
     public fn handle(self, cli_args: list) -> int {
         let drv = DB.driver_name();
         if drv != "sqlite" {
-            println("[DB Backup] Online backup helper supports SQLite; use pg_dump/mysqldump for '{drv}'.");
+            println(
+                "[DB Backup] Online backup helper supports SQLite; use pg_dump/mysqldump for '{drv}'."
+            );
             return 0;
         }
         let root = self.kernel.resolve_root();

@@ -4,7 +4,7 @@
 import "framework/Web";
 import "framework/Queue/Queue";
 
-fn assert_eq(actual, expected, label: string) {
+fn expect_eq(actual, expected, label: string) {
     let act = string(actual);
     let exp = string(expected);
     if act != exp {
@@ -86,10 +86,10 @@ fn main() {
     }).name("api.health");
     app.mount("/v2", sub);
 
-    assert_eq(route("users.profile", {
+    expect_eq(route("users.profile", {
         "id": 42, "tab": "settings"
     }), "/users/42/profile?tab=settings", "reverse route with query");
-    assert_eq(route("api.health"), "/v2/health", "mounted named route");
+    expect_eq(route("api.health"), "/v2/health", "mounted named route");
 
     client.get("/assets/docs/guide/intro.pdf")
     .assert_ok()
@@ -364,22 +364,22 @@ fn main() {
         }
     });
 
-    assert_eq(art.is_dirty(), false, "newly saved model is clean");
-    assert_eq(art.get("published"), true, "bool cast on get()");
-    assert_eq(art.get("meta")["views"], 100, "json cast on get()");
+    expect_eq(art.is_dirty(), false, "newly saved model is clean");
+    expect_eq(art.get("published"), true, "bool cast on get()");
+    expect_eq(art.get("meta")["views"], 100, "json cast on get()");
 
     let serialized = art.to_map();
-    assert_eq(serialized.has("secret_token"), false, "hidden field stripped in to_map()");
-    assert_eq(serialized["published"], true, "cast applied in to_map()");
+    expect_eq(serialized.has("secret_token"), false, "hidden field stripped in to_map()");
+    expect_eq(serialized["published"], true, "cast applied in to_map()");
 
     art.set("title", "Spid3r 2.0 Released");
-    assert_eq(art.is_dirty("title"), true, "dirty tracking detects modified column");
-    assert_eq(art.is_dirty("published"), false, "unchanged column is not dirty");
+    expect_eq(art.is_dirty("title"), true, "dirty tracking detects modified column");
+    expect_eq(art.is_dirty("published"), false, "unchanged column is not dirty");
     art.save();
-    assert_eq(art.is_dirty(), false, "clean after save()");
+    expect_eq(art.is_dirty(), false, "clean after save()");
 
     let fetched = Article.find_or_fail(art.get("id"));
-    assert_eq(
+    expect_eq(
         fetched.get("title"),
         "Spid3r 2.0 Released",
         "find_or_fail hydrates updated record"
@@ -438,9 +438,9 @@ fn main() {
     // ------------------------------------------------------------------------
     let st_res = send_stream(["chunk-1", "chunk-2"], "text/plain; charset=utf-8", 200);
     let st_http = st_res.to_http();
-    assert_eq(st_http["status"], 200, "stream response status is 200");
+    expect_eq(st_http["status"], 200, "stream response status is 200");
     assert_true(st_http.has("stream"), "stream response emits http_stream map");
-    assert_eq(
+    expect_eq(
         st_http["headers"]["content-type"],
         "text/plain; charset=utf-8",
         "stream content-type preserved"
@@ -451,17 +451,17 @@ fn main() {
     });
     let sse_http = sse_res.to_http();
     assert_true(sse_http.has("stream"), "SSE response emits http_stream map");
-    assert_eq(
+    expect_eq(
         sse_http["headers"]["content-type"],
         "text/event-stream; charset=utf-8",
         "SSE content-type"
     );
-    assert_eq(sse_http["headers"]["cache-control"], "no-cache", "SSE cache-control");
+    expect_eq(sse_http["headers"]["cache-control"], "no-cache", "SSE cache-control");
 
     request_shutdown();
     let daemon_done = Queue.work_daemon(10);
     reset_shutdown();
-    assert_eq(daemon_done, 0, "work_daemon exits immediately when shutdown_requested()");
+    expect_eq(daemon_done, 0, "work_daemon exits immediately when shutdown_requested()");
 
     // Missing view must throw (visible HTTP 500 via ErrorRenderer) instead of
     // silently returning an invisible HTML comment with HTTP 200.

@@ -93,7 +93,12 @@ public class DoctorCommand {
                 } else {
                     "warn"
                 };
-                self.rec(stats, lvl, ".env permissions", "mode 0{mode}; expected 0600 (run --fix)");
+                self.rec(
+                    stats,
+                    lvl,
+                    ".env permissions",
+                    "mode 0{mode}; expected 0600 (run --fix)"
+                );
             }
         } else {
             self.rec(
@@ -172,7 +177,15 @@ public class DoctorCommand {
         if v_res.is_ok() and int(v_res.unwrap()["code"]) == 0 {
             let v_txt = string(v_res.unwrap()["stdout"]).trim();
             let parsed = parse_semver(v_txt);
-            if version_at_least(parsed, 1, 1, 1) {
+            let req_v = parse_semver(MIN_SPID3R_VERSION);
+            let v_ok = req_v.len() >= 3
+            and version_at_least(
+                parsed,
+                int(req_v[0]),
+                int(req_v[1]),
+                int(req_v[2])
+            );
+            if v_ok {
                 let ver_label = string(parsed[0]) + "." + string(parsed[1]) + "." + string(parsed[2]);
                 self.rec(stats, "pass", "spid3r runtime", "v{ver_label}");
             } else {
@@ -318,7 +331,12 @@ public class DoctorCommand {
             } elif fix and dir_create(d).is_ok() {
                 self.rec(stats, "pass", "directory", "created {d}");
             } else {
-                self.rec(stats, "fail", "directory", "missing writable directory '{d}' (run --fix)");
+                self.rec(
+                    stats,
+                    "fail",
+                    "directory",
+                    "missing writable directory '{d}' (run --fix)"
+                );
             }
         }
         if fix and not is_dir("{root}storage/backups") {

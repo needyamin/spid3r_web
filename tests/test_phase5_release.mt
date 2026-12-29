@@ -10,7 +10,7 @@ import "framework/Foundation/Config";
 import "framework/Foundation/Application";
 import "framework/Console/ConsoleKernel";
 
-fn assert_eq(actual, expected, label: string) {
+fn expect_eq(actual, expected, label: string) {
     let a = string(actual);
     let e = string(expected);
     if a != e {
@@ -46,13 +46,13 @@ fn rm_tree(path: string) {
 }
 
 fn test_runtime_version_and_manifest() {
-    assert_eq(SPID3RWEB_VERSION, "2.0.0", "SPID3RWEB_VERSION");
-    assert_eq(MIN_SPID3R_VERSION, "1.7.5", "MIN_SPID3R_VERSION");
-    assert_eq(Config.get("app.version", ""), "2.0.0", "config app.version");
-    assert_eq(Config.get("app.min_spid3r", ""), "1.7.5", "config app.min_spid3r");
+    expect_eq(SPID3RWEB_VERSION, "2.0.0", "SPID3RWEB_VERSION");
+    expect_eq(MIN_SPID3R_VERSION, "1.7.5", "MIN_SPID3R_VERSION");
+    expect_eq(Config.get("app.version", ""), "2.0.0", "config app.version");
+    expect_eq(Config.get("app.min_spid3r", ""), "1.7.5", "config app.min_spid3r");
 
     let p1 = parse_semver("Version       1.7.5\nLanguage 1.7.5");
-    assert_eq(p1.len(), 3, "parse_semver parses banner text");
+    expect_eq(p1.len(), 3, "parse_semver parses banner text");
     assert_true(version_at_least(p1, 1, 7, 5), "1.7.5 >= 1.7.5");
     assert_true(not version_at_least(parse_semver("v1.7.4"), 1, 7, 5), "1.7.4 < 1.7.5");
     assert_true(version_at_least(parse_semver("1.8.0-rc1"), 1, 7, 5), "1.8.0-rc1 >= 1.7.5");
@@ -91,13 +91,13 @@ fn test_devtools_docs_and_bytecode_build() {
         let kernel = new ConsoleKernel();
 
         let fmt_code = kernel.handle(["fmt", "--check", "tests/test_router.mt"]);
-        assert_eq(fmt_code, 0, "magic fmt --check single file");
+        expect_eq(fmt_code, 0, "magic fmt --check single file");
 
         let lint_code = kernel.handle(["lint", "tests/test_router.mt"]);
-        assert_eq(lint_code, 0, "magic lint single file");
+        expect_eq(lint_code, 0, "magic lint single file");
 
         let doc_html_code = kernel.handle(["docs", "-o", html_out, "framework/Web.mt"]);
-        assert_eq(doc_html_code, 0, "magic docs HTML exits 0");
+        expect_eq(doc_html_code, 0, "magic docs HTML exits 0");
         assert_true(file_exists(html_out), "HTML doc output created");
         let html_body = string(read_file(html_out).unwrap());
         assert_true(html_body.contains("Spid3r API Documentation"), "HTML doc header present");
@@ -113,7 +113,7 @@ fn test_devtools_docs_and_bytecode_build() {
             json_out,
             "framework/Web.mt"]
         );
-        assert_eq(doc_json_code, 0, "magic docs --json exits 0");
+        expect_eq(doc_json_code, 0, "magic docs --json exits 0");
         let json_body = string(read_file(json_out).unwrap());
         assert_true(json_body.contains("\"symbols\""), "JSON doc includes symbols array");
 
@@ -124,7 +124,7 @@ fn test_devtools_docs_and_bytecode_build() {
             bc_out,
             "server.mt"]
         );
-        assert_eq(bc_code, 0, "magic build --bytecode-only exits 0");
+        expect_eq(bc_code, 0, "magic build --bytecode-only exits 0");
         assert_true(
             file_exists(bc_out) and int(file_size(bc_out).unwrap()) > 1024,
             "bytecode output valid"

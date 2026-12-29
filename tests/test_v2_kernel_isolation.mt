@@ -6,7 +6,7 @@ import "framework/Core";
 import "framework/Foundation/Config";
 import "framework/Foundation/Application";
 
-fn assert_eq(actual: any, expected: any, label: string) {
+fn expect_eq(actual: any, expected: any, label: string) {
     if string(actual) != string(expected) {
         throw "FAIL [{label}]: expected '{expected}', got '{actual}'";
     }
@@ -107,7 +107,7 @@ fn test_precompiled_middleware_only_instantiated_once() {
     c.get("/mw-test").assert_ok().assert_header("x-mw-tag", "fast");
     c.get("/mw-test").assert_ok().assert_header("x-mw-tag", "fast");
     c.get("/mw-test").assert_ok().assert_header("x-mw-tag", "fast");
-    assert_eq(factory_calls["n"], 1, "middleware factory called once across 3 requests");
+    expect_eq(factory_calls["n"], 1, "middleware factory called once across 3 requests");
     println("  [PASS] test_precompiled_middleware_only_instantiated_once");
 }
 
@@ -115,10 +115,10 @@ fn test_config_flat_cache_invalidation() {
     let before = Config.get("app.name", "");
     assert(string(before) != "", "config app.name present");
     Config.set("v2_test.nested.flag", 123);
-    assert_eq(Config.get("v2_test.nested.flag", 0), 123, "cached get returns 123");
+    expect_eq(Config.get("v2_test.nested.flag", 0), 123, "cached get returns 123");
     Config.set("v2_test.nested.flag", 456);
-    assert_eq(Config.get("v2_test.nested.flag", 0), 456, "cache invalidated on set");
-    assert_eq(Config.get("v2_test.missing.key", "fb"), "fb", "missing key returns fallback");
+    expect_eq(Config.get("v2_test.nested.flag", 0), 456, "cache invalidated on set");
+    expect_eq(Config.get("v2_test.missing.key", "fb"), "fb", "missing key returns fallback");
     println("  [PASS] test_config_flat_cache_invalidation");
 }
 
@@ -136,8 +136,8 @@ fn test_versioned_api_group_and_resource_options() {
     c.get("/api/v1/items").assert_ok().assert_json_path("items.1", 2);
 
     let routes = app.router.routes();
-    assert_eq(routes[0].meta["summary"], "List items", "route doc summary stored");
-    assert_eq(routes[0].meta["version"], "v1", "route version meta stored");
+    expect_eq(routes[0].meta["summary"], "List items", "route doc summary stored");
+    expect_eq(routes[0].meta["version"], "v1", "route version meta stored");
     println("  [PASS] test_versioned_api_group_and_resource_options");
 }
 
@@ -159,12 +159,12 @@ fn test_inline_cors_preflight_and_static_fast_path() {
             "id": req.int("id")
         });
     });
-    assert_eq(app.global_middleware.len(), 0, "no default global middleware");
+    expect_eq(app.global_middleware.len(), 0, "no default global middleware");
     let c = test_client(app);
     c.get("/health").assert_ok().assert_header("access-control-allow-origin", "*");
     c.get("/api/plain").assert_ok().assert_header("access-control-allow-origin", "*");
     let pre = c.request("OPTIONS", "/health");
-    assert_eq(pre.status, 204, "OPTIONS preflight returns 204");
+    expect_eq(pre.status, 204, "OPTIONS preflight returns 204");
     pre.assert_header("access-control-allow-origin", "*");
     pre.assert_header("access-control-allow-methods", "GET, POST, PUT, DELETE, PATCH, OPTIONS");
     // Static-route fast path + HEAD fallback still work.

@@ -79,6 +79,11 @@ public fn start_watch_reload_thread(
     } else {
         750
     };
+    let state_lock = if state != null {
+        mutex(state)
+    } else {
+        null
+    };
     spawn fn() {
         let prev = snapshot_watch_mtimes(watch_root);
         while not shutdown_requested() {
@@ -88,8 +93,10 @@ public fn start_watch_reload_thread(
             if diffs.len() > 0 {
                 let first_path = string(diffs[0]);
                 println("[Watch] Detected change in {first_path} — reloading server...");
-                if state != null {
-                    state["changed"] = true;
+                if state_lock != null {
+                    let g = state_lock.lock();
+                    g["changed"] = true;
+                    state_lock.unlock();
                 }
                 request_shutdown();
                 return 0;

@@ -91,10 +91,9 @@ fn fetch_with_deadline(
     if timeout_ms <= 0 {
         return http_fetch(method, url, hdrs, body_str, opts_arg);
     }
-    let state = {
+    let state = mutex({
         "done": false, "res": null
-    };
-    let lock = mutex(true);
+    });
     let _h = spawn (fn() {
         let r = null;
         try {
@@ -102,12 +101,12 @@ fn fetch_with_deadline(
         } catch (fe) {
             r = err(string(fe));
         }
-        let _g = lock.lock();
+        let g = state.lock();
         try {
-            state["res"] = r;
-            state["done"] = true;
+            g["res"] = r;
+            g["done"] = true;
         } finally {
-            lock.unlock();
+            state.unlock();
         }
         return 0;
     });
@@ -115,14 +114,14 @@ fn fetch_with_deadline(
     while true {
         let finished = false;
         let out = null;
-        let _g2 = lock.lock();
+        let g2 = state.lock();
         try {
-            if state["done"] {
+            if g2["done"] {
                 finished = true;
-                out = state["res"];
+                out = g2["res"];
             }
         } finally {
-            lock.unlock();
+            state.unlock();
         }
         if finished {
             return out;

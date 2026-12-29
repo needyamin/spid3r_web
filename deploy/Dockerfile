@@ -7,7 +7,7 @@
 # The server binds 0.0.0.0 when SPID3R_HOST=0.0.0.0 (framework default stays
 # loopback for local dev — see framework/Application.mt listen()).
 # ============================================================================
-FROM debian:bookworm-slim AS runtime
+FROM debian:trixie-slim AS runtime
 
 ARG SPID3R_VERSION=1.7.5
 ARG SPID3R_SHA256=""
@@ -15,10 +15,11 @@ ARG SPID3R_SHA256=""
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates libsqlite3-0 \
     && rm -rf /var/lib/apt/lists/*
 
-# The prebuilt spid3r binary links against libLLVM.so.23.1 (LLVM 23 runtime).
+# The prebuilt spid3r binary requires glibc >= 2.39 (Debian trixie) and links
+# against libLLVM.so.23.1 (LLVM 23 runtime).
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends gnupg \
     && curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | gpg --dearmor -o /usr/share/keyrings/llvm.gpg \
-    && echo "deb [signed-by=/usr/share/keyrings/llvm.gpg] https://apt.llvm.org/bookworm/ llvm-toolchain-bookworm-23 main" > /etc/apt/sources.list.d/llvm23.list \
+    && echo "deb [signed-by=/usr/share/keyrings/llvm.gpg] https://apt.llvm.org/trixie/ llvm-toolchain-trixie-23 main" > /etc/apt/sources.list.d/llvm23.list \
     && apt-get update -qq && apt-get install -y -qq --no-install-recommends libllvm23 \
     && echo /usr/lib/llvm-23/lib > /etc/ld.so.conf.d/llvm-23.conf && ldconfig \
     && apt-get purge -y -qq gnupg && apt-get autoremove -y -qq && rm -rf /var/lib/apt/lists/*
@@ -77,7 +78,8 @@ RUN mkdir -p storage/logs storage/framework/cache storage/app storage/backups st
 
 ENV APP_ENV=production \
     SPID3R_HOST=0.0.0.0 \
-    SPID3R_PORT=8000
+    SPID3R_PORT=8000 \
+    SPID3R_DB_DRIVER=sqlite
 
 USER spid3r
 

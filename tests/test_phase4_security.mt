@@ -15,7 +15,7 @@ import "framework/Auth/Hash";
 import "framework/Filesystem/Storage";
 import "framework/Database/DB";
 
-fn assert_eq(actual, expected, label: string) {
+fn expect_eq(actual, expected, label: string) {
     let a = string(actual);
     let e = string(expected);
     if a != e {
@@ -37,10 +37,10 @@ fn build_multipart_file(
     body: string
 ) -> string {
     return "--{boundary}\r\n"
-    +"Content-Disposition: form-data; name=\"{field}\"; filename=\"{filename}\"\r\n"
-    +"Content-Type: {mime}\r\n\r\n"
-    +"{body}\r\n"
-    +"--{boundary}--\r\n";
+    + "Content-Disposition: form-data; name=\"{field}\"; filename=\"{filename}\"\r\n"
+    + "Content-Type: {mime}\r\n\r\n"
+    + "{body}\r\n"
+    + "--{boundary}--\r\n";
 }
 
 fn test_security_headers_and_auto_hsts() {
@@ -53,7 +53,7 @@ fn test_security_headers_and_auto_hsts() {
     assert_true(not csp.contains("unsafe-inline"), "default CSP omits unsafe-inline");
 
     r.csp("default-src 'none'");
-    assert_eq(
+    expect_eq(
         r.headers["content-security-policy"],
         "default-src 'none'",
         "per-route CSP override works"
@@ -61,7 +61,7 @@ fn test_security_headers_and_auto_hsts() {
     r.security_headers({
         "x-frame-options": "DENY"
     });
-    assert_eq(r.headers["x-frame-options"], "DENY", "security_headers override works");
+    expect_eq(r.headers["x-frame-options"], "DENY", "security_headers override works");
 
     let prev_env = env("APP_ENV").unwrap_or("");
     let prev_key = env("APP_KEY").unwrap_or("");
@@ -145,8 +145,8 @@ fn test_cookie_jar_validation() {
 }
 
 fn test_trusted_proxies() {
-    assert_eq(strip_ip_port("203.0.113.5:54321"), "203.0.113.5", "IPv4 port stripped");
-    assert_eq(strip_ip_port("[::1]:54321"), "::1", "IPv6 bracket port stripped");
+    expect_eq(strip_ip_port("203.0.113.5:54321"), "203.0.113.5", "IPv4 port stripped");
+    expect_eq(strip_ip_port("[::1]:54321"), "::1", "IPv6 bracket port stripped");
 
     let prev_tp = env("SPID3R_TRUSTED_PROXIES").unwrap_or("");
     let prev_leg = env("SPID3R_TRUST_PROXY").unwrap_or("");
@@ -168,9 +168,9 @@ fn test_trusted_proxies() {
             ,
             "body": ""
         });
-        assert_eq(untrusted.ip(), "198.51.100.42", "untrusted peer ignores x-forwarded-for");
-        assert_eq(untrusted.scheme(), "http", "untrusted peer ignores x-forwarded-proto");
-        assert_eq(untrusted.host(), "real.example", "untrusted peer ignores x-forwarded-host");
+        expect_eq(untrusted.ip(), "198.51.100.42", "untrusted peer ignores x-forwarded-for");
+        expect_eq(untrusted.scheme(), "http", "untrusted peer ignores x-forwarded-proto");
+        expect_eq(untrusted.host(), "real.example", "untrusted peer ignores x-forwarded-host");
 
         // Trusted proxy headers must be honored
         let trusted = new Request({
@@ -186,11 +186,11 @@ fn test_trusted_proxies() {
             ,
             "body": ""
         });
-        assert_eq(trusted.peer_ip(), "10.1.2.3", "peer_ip returns socket remote");
-        assert_eq(trusted.ip(), "203.0.113.99", "trusted proxy honors x-forwarded-for");
-        assert_eq(trusted.scheme(), "https", "trusted proxy honors x-forwarded-proto");
+        expect_eq(trusted.peer_ip(), "10.1.2.3", "peer_ip returns socket remote");
+        expect_eq(trusted.ip(), "203.0.113.99", "trusted proxy honors x-forwarded-for");
+        expect_eq(trusted.scheme(), "https", "trusted proxy honors x-forwarded-proto");
         assert_true(trusted.is_secure(), "is_secure true behind HTTPS proxy");
-        assert_eq(trusted.host(), "app.example.com", "trusted proxy honors x-forwarded-host");
+        expect_eq(trusted.host(), "app.example.com", "trusted proxy honors x-forwarded-host");
     } finally {
         env_set("SPID3R_TRUSTED_PROXIES", prev_tp);
         env_set("SPID3R_TRUST_PROXY", prev_leg);

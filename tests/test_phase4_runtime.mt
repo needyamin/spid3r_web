@@ -18,7 +18,7 @@ import "framework/Database/DB";
 import "framework/Database/Driver";
 import "framework/Database/Connection";
 
-fn assert_eq(actual, expected, label: string) {
+fn expect_eq(actual, expected, label: string) {
     let a = string(actual);
     let e = string(expected);
     if a != e {
@@ -93,28 +93,34 @@ fn test_static_streaming_and_path_rules() {
         let listener = lr.unwrap();
         let addr = string(tcp_local_addr(listener).unwrap());
         let app_ref = app;
-        let srv_stats = {
+        let srv_stats = mutex({
             "served": -1
-        };
+        });
         spawn fn() {
-            srv_stats["served"] = serve_listener(listener, fn(raw_req) {
+            let served = serve_listener(listener, fn(raw_req) {
                 return app_ref.handle_request(raw_req);
             }, {
                 "watch_signals": false, "access_log": false, "keep_alive": false
             }, 1);
+            let g = srv_stats.lock();
+            g["served"] = served;
+            srv_stats.unlock();
             return 0;
         };
         let fr = http_fetch("GET", "http://{addr}/assets/__p4_large.txt");
         assert_true(fr.is_ok(), "http_fetch streamed large file");
         let fresp = fr.unwrap();
-        assert_eq(fresp["status"], 200, "streamed static asset returns 200");
-        assert_eq(
+        expect_eq(fresp["status"], 200, "streamed static asset returns 200");
+        expect_eq(
             len(fresp["body"]),
             72_000,
             "streamed static asset delivers exact 72000 bytes"
         );
         assert_true(wait_until(fn() {
-            return srv_stats["served"] == 1;
+            let g = srv_stats.lock();
+            let served = g["served"];
+            srv_stats.unlock();
+            return served == 1;
         }, 2000), "static server exited cleanly");
         tcp_close(listener);
     } finally {
@@ -148,7 +154,7 @@ fn test_atomic_storage_cache_and_log_housekeeping() {
             chunk_count = chunk_count + 1;
             total = total + len(c);
         }
-        assert_eq(total, 16, "Storage get_stream read all 16 bytes");
+        expect_eq(total, 16, "Storage get_stream read all 16 bytes");
         assert_true(chunk_count >= 3, "Storage get_stream chunked reads");
     } finally {
         d.delete(rel);
@@ -163,8 +169,8 @@ fn test_atomic_storage_cache_and_log_housekeeping() {
     try {
         assert_true(fc.put("expired_k", "v1", -10), "atomic cache put ok");
         assert_true(fc.put("live_k", "v2", 60), "live cache put ok");
-        assert_eq(fc.gc(), 1, "FileCacheStore.gc pruned 1 expired entry");
-        assert_eq(fc.get("live_k"), "v2", "live cache entry retained");
+        expect_eq(fc.gc(), 1, "FileCacheStore.gc pruned 1 expired entry");
+        expect_eq(fc.get("live_k"), "v2", "live cache entry retained");
         fc.flush();
     } finally {
         if is_dir(dir) {
@@ -178,7 +184,7 @@ fn test_atomic_storage_cache_and_log_housekeeping() {
     DB.close();
 
     // Log prune cleans empty temp log dir without error
-    assert_eq(
+    expect_eq(
         Log.prune(14, "storage/logs/__p4_nonexistent"),
         0,
         "Log.prune missing dir is 0"
@@ -220,11 +226,14 @@ fn test_websocket_limits() {
     });
 
     let addr = srv.bind("127.0.0.1:0");
-    let stats = {
+    let stats = mutex({
         "served": -1
-    };
+    });
     spawn fn() {
-        stats["served"] = srv.serve(2);
+        let served = srv.serve(2);
+        let g = stats.lock();
+        g["served"] = served;
+        stats.unlock();
         return 0;
     };
 
@@ -255,14 +264,17 @@ fn test_websocket_limits() {
 
     // 3. First client sends small frame then oversized (>16 bytes) frame
     assert_true(ws_send(c1, "hi").is_ok(), "small WS message sent");
-    assert_eq(ws_recv(c1).unwrap(), "ok:hi", "small WS message echoed");
+    expect_eq(ws_recv(c1).unwrap(), "ok:hi", "small WS message echoed");
     ws_send(c1, "0123456789abcdefghijklmnopqrstuvwxyz");
     assert_true(wait_until(fn() {
         return out_ref["oversize_rejected"];
     }, 2000), "oversized WS frame rejected by WsServer.recv");
     ws_close(c1);
     wait_until(fn() {
-        return stats["served"] == 2;
+        let g = stats.lock();
+        let served = g["served"];
+        stats.unlock();
+        return served == 2;
     }, 2000);
     println("  [PASS] test_websocket_limits");
 }
@@ -282,15 +294,18 @@ fn test_network_max_body_413_load() {
     let addr = string(tcp_local_addr(listener).unwrap());
     let app_ref = app;
     let total_reqs = 6;
-    let srv_stats = {
+    let srv_stats = mutex({
         "served": -1
-    };
+    });
     spawn fn() {
-        srv_stats["served"] = serve_listener(listener, fn(raw_req) {
+        let served = serve_listener(listener, fn(raw_req) {
             return app_ref.handle_request(raw_req);
         }, {
             "watch_signals": false, "access_log": false, "keep_alive": false, "max_body_bytes": 1024
         }, total_reqs);
+        let g = srv_stats.lock();
+        g["served"] = served;
+        srv_stats.unlock();
         return 0;
     };
 
@@ -335,44 +350,47 @@ fn test_network_max_body_413_load() {
     while j < total_reqs {
         let item = ch.recv();
         if item["big"] {
-            assert_eq(item["status"], 413, "oversized POST returns HTTP 413");
+            expect_eq(item["status"], 413, "oversized POST returns HTTP 413");
             assert_true(
                 item["body"].contains("payload too large"),
                 "413 body identifies limit error"
             );
             got_413 = got_413 + 1;
         } else {
-            assert_eq(item["status"], 200, "under-limit POST returns HTTP 200");
+            expect_eq(item["status"], 200, "under-limit POST returns HTTP 200");
             ok_200 = ok_200 + 1;
         }
         j = j + 1;
     }
-    assert_eq(ok_200, 3, "3 under-limit requests succeeded");
-    assert_eq(got_413, 3, "3 oversized requests returned 413");
+    expect_eq(ok_200, 3, "3 under-limit requests succeeded");
+    expect_eq(got_413, 3, "3 oversized requests returned 413");
     assert_true(wait_until(fn() {
-        return srv_stats["served"] == total_reqs;
+        let g = srv_stats.lock();
+        let served = g["served"];
+        srv_stats.unlock();
+        return served == total_reqs;
     }, 3000), "load server exited cleanly");
     tcp_close(listener);
     println("  [PASS] test_network_max_body_413_load");
 }
 
 fn test_database_driver_pool_and_pragmas() {
-    assert_eq(
+    expect_eq(
         quote_sql_identifier("users.id AS uid", "sqlite"),
         "\"users\".\"id\" AS \"uid\"",
         "sqlite quoted ident"
     );
-    assert_eq(
+    expect_eq(
         quote_sql_identifier("users.id", "mysql"),
         "`users`.`id`",
         "mysql backtick ident"
     );
-    assert_eq(
+    expect_eq(
         format_limit_sql("sqlite", -1, 10),
         " LIMIT -1 OFFSET 10",
         "sqlite limit-free offset SQL"
     );
-    assert_eq(
+    expect_eq(
         format_limit_sql("postgres", 5, 10),
         " LIMIT 5 OFFSET 10",
         "postgres limit/offset SQL"
@@ -403,13 +421,13 @@ fn test_database_driver_pool_and_pragmas() {
     } else {
         "BEGIN"
     };
-    assert_eq(conn.begin_sql(), expected_begin, "active driver begin_sql");
-    assert_eq(conn.limit_sql(5, 10), " LIMIT 5 OFFSET 10", "Driver.limit_sql matches");
+    expect_eq(conn.begin_sql(), expected_begin, "active driver begin_sql");
+    expect_eq(conn.limit_sql(5, 10), " LIMIT 5 OFFSET 10", "Driver.limit_sql matches");
 
     if active_drv == "sqlite" {
         let sync_rows = DB.select("PRAGMA synchronous;");
         assert_true(sync_rows.len() > 0, "PRAGMA synchronous query returns row");
-        assert_eq(
+        expect_eq(
             string(sync_rows[0]["synchronous"]),
             "1",
             "SQLite synchronous=NORMAL (1)"
@@ -417,7 +435,7 @@ fn test_database_driver_pool_and_pragmas() {
     } else {
         let sq = new SqliteConnection(":memory:");
         assert_true(sq.ping(), "SqliteConnection(:memory:).ping returns true");
-        assert_eq(sq.begin_sql(), "BEGIN IMMEDIATE", "sqlite begin_sql");
+        expect_eq(sq.begin_sql(), "BEGIN IMMEDIATE", "sqlite begin_sql");
         let sq_sync = sq.query("PRAGMA synchronous;", []);
         assert_true(sq_sync.len() > 0, "SQLite PRAGMA synchronous query returns row");
         sq.close();

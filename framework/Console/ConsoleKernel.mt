@@ -228,7 +228,9 @@ public class ConsoleKernel {
         if self.commands.has(command) {
             return self.commands[command].handle(cli_args);
         }
-        println("Unknown command: '{command}'. Run 'spid3r magic help' for a list of available commands.");
+        println(
+            "Unknown command: '{command}'. Run 'spid3r magic help' for a list of available commands."
+        );
         return 1;
     }
 

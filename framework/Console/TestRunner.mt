@@ -13,6 +13,24 @@ fn safe_file_exists(path: string) -> bool {
     }
 }
 
+fn basedir_confines_exec() -> bool {
+    let bd = string(config_get("security.basedir") ?? "").trim();
+    return bd != "";
+}
+
+fn safe_exec_bin(path: string) -> string {
+    // Spid3r 1.7.5 rejects absolute program paths outside `security.basedir`;
+    // a bare `spid3r` resolves through PATH and passes the policy check.
+    if basedir_confines_exec() {
+        let p = string(path).replace("\\", "/");
+        let base = p.split("/").pop().lower();
+        if base == "spid3r" or base == "spid3r.exe" {
+            return "spid3r";
+        }
+    }
+    return path;
+}
+
 public fn find_spid3r_binary() -> string {
     let cur = exe_path();
     if cur.is_ok() {
@@ -20,10 +38,10 @@ public fn find_spid3r_binary() -> string {
         if p != "" {
             try {
                 if file_exists(p) {
-                    return p;
+                    return safe_exec_bin(p);
                 }
             } catch (_e) {
-                return p;
+                return safe_exec_bin(p);
             }
         }
     }
@@ -37,7 +55,7 @@ public fn find_spid3r_binary() -> string {
     for k in env_keys {
         let p = env(k).unwrap_or("");
         if p != "" and safe_file_exists(p) {
-            return p;
+            return safe_exec_bin(p);
         }
     }
 
@@ -53,7 +71,7 @@ public fn find_spid3r_binary() -> string {
     ];
     for c in candidates {
         if safe_file_exists(c) {
-            return c;
+            return safe_exec_bin(c);
         }
     }
 

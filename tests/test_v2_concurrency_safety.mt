@@ -287,7 +287,7 @@ fn test_concurrent_config_headers_and_middleware_caches() {
                     j += 1;
                 }
             } catch (we) {
-                err_msg = "worker {wid}: " +string(we);
+                err_msg = "worker {wid}: " + string(we);
             }
             done.send(err_msg);
         });

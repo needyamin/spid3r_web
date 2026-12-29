@@ -80,7 +80,7 @@ public class ServiceTelemetry {
             } catch (e) {
                 ok_flag = false;
                 if is_production() {
-                    println("[HealthCheck] readiness probe '{pname}' failed: " +string(e));
+                    println("[HealthCheck] readiness probe '{pname}' failed: " + string(e));
                     detail = "probe failed";
                 } else {
                     detail = string(e);

@@ -9,7 +9,7 @@ import "framework/Database/QueryBuilder";
 import "framework/Database/ModelRepository";
 import "framework/Database/ConnectionPool";
 
-fn assert_eq(actual: any, expected: any, label: string) {
+fn expect_eq(actual: any, expected: any, label: string) {
     if string(actual) != string(expected) {
         throw "FAIL [{label}]: expected '{expected}', got '{actual}'";
     }
@@ -50,9 +50,9 @@ fn test_pool_skips_redundant_ping() {
     pool.release(c3);
 
     let st = pool.stats();
-    assert_eq(st["created"], 1, "reused single connection");
-    assert_eq(st["pings_executed"], 0, "no ping executed within idle interval");
-    assert_eq(st["pings_skipped"], 2, "two pings skipped on hot reuse");
+    expect_eq(st["created"], 1, "reused single connection");
+    expect_eq(st["pings_executed"], 0, "no ping executed within idle interval");
+    expect_eq(st["pings_skipped"], 2, "two pings skipped on hot reuse");
     pool.close_all();
     println("  [PASS] test_pool_skips_redundant_ping");
 }
@@ -90,8 +90,8 @@ fn test_insert_many_upsert_and_cursor_paginate() {
         i += 1;
     }
     let inserted = Item.insertMany(batch);
-    assert_eq(inserted, 25, "insertMany inserted 25 rows");
-    assert_eq(Item.count(), 25, "table count is 25");
+    expect_eq(inserted, 25, "insertMany inserted 25 rows");
+    expect_eq(Item.count(), 25, "table count is 25");
 
     // Bulk UPSERT: update SKU-1 price and insert SKU-26
     Item.upsert([{
@@ -101,25 +101,25 @@ fn test_insert_many_upsert_and_cursor_paginate() {
     }
     ], ["sku"], ["title", "price", "active"]);
 
-    assert_eq(Item.count(), 26, "upsert added 1 new row");
+    expect_eq(Item.count(), 26, "upsert added 1 new row");
     let updated_row = Item.where("sku", "SKU-1").first();
-    assert_eq(updated_row["price"], 999, "upsert updated existing row");
+    expect_eq(updated_row["price"], 999, "upsert updated existing row");
 
     // Keyset cursor pagination (DESC)
     let p1 = Item.cursor_paginate(null, 10, "DESC");
-    assert_eq(p1["data"].len(), 10, "page 1 has 10 rows");
-    assert_eq(p1["has_more"], true, "page 1 has_more=true");
+    expect_eq(p1["data"].len(), 10, "page 1 has 10 rows");
+    expect_eq(p1["has_more"], true, "page 1 has_more=true");
     assert(p1["next_cursor"] != null, "page 1 returns next_cursor");
     // Verify casts applied via zero-hydration format_rows
-    assert_eq(type_of(p1["data"][0]["active"]), "bool", "zero-hydration cast applied");
+    expect_eq(type_of(p1["data"][0]["active"]), "bool", "zero-hydration cast applied");
 
     let p2 = Item.cursor_paginate(p1["next_cursor"], 10, "DESC");
-    assert_eq(p2["data"].len(), 10, "page 2 has 10 rows");
-    assert_eq(p2["has_more"], true, "page 2 has_more=true");
+    expect_eq(p2["data"].len(), 10, "page 2 has 10 rows");
+    expect_eq(p2["has_more"], true, "page 2 has_more=true");
 
     let p3 = Item.cursor_paginate(p2["next_cursor"], 10, "DESC");
-    assert_eq(p3["data"].len(), 6, "page 3 has remaining 6 rows");
-    assert_eq(p3["has_more"], false, "page 3 has_more=false");
+    expect_eq(p3["data"].len(), 6, "page 3 has remaining 6 rows");
+    expect_eq(p3["has_more"], false, "page 3 has_more=false");
 
     // Query caching
     flush_query_cache();
@@ -128,7 +128,7 @@ fn test_insert_many_upsert_and_cursor_paginate() {
     // Mutate table underneath — cached key should still serve cached snapshot
     DB.table("v2_items").where("sku", "SKU-26").delete();
     let cached2 = DB.table("v2_items").where("price", ">=", 200).cache(60, "v2_expensive").get();
-    assert_eq(cached2.len(), cached1.len(), "second query served from Cache");
+    expect_eq(cached2.len(), cached1.len(), "second query served from Cache");
 
     Schema.dropIfExists("v2_items");
     println("  [PASS] test_insert_many_upsert_and_cursor_paginate");
@@ -168,20 +168,20 @@ fn test_fluent_with_eager_loading_and_group_by() {
     ]);
 
     let posts = DB.table("v2_posts").with("comments", "v2_comments", "post_id", "hasMany").orderBy("id", "ASC").get();
-    assert_eq(posts.len(), 3, "3 posts returned");
-    assert_eq(posts[0]["comments"].len(), 2, "post 1 has 2 eager-loaded comments");
-    assert_eq(posts[1]["comments"].len(), 1, "post 2 has 1 eager-loaded comment");
-    assert_eq(posts[2]["comments"].len(), 0, "post 3 has 0 comments");
+    expect_eq(posts.len(), 3, "3 posts returned");
+    expect_eq(posts[0]["comments"].len(), 2, "post 1 has 2 eager-loaded comments");
+    expect_eq(posts[1]["comments"].len(), 1, "post 2 has 1 eager-loaded comment");
+    expect_eq(posts[2]["comments"].len(), 0, "post 3 has 0 comments");
 
     let comments_with_post = DB.table("v2_comments").with("post", "v2_posts", "post_id", "belongsTo").get();
-    assert_eq(
+    expect_eq(
         comments_with_post[0]["post"]["title"],
         "Spid3r",
         "belongsTo hydrated parent"
     );
 
     let groups = DB.table("v2_posts").select(["category"]).groupBy("category").get();
-    assert_eq(groups.len(), 2, "groupBy returned 2 distinct categories");
+    expect_eq(groups.len(), 2, "groupBy returned 2 distinct categories");
 
     Schema.dropIfExists("v2_comments");
     Schema.dropIfExists("v2_posts");

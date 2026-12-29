@@ -15,7 +15,7 @@ import "framework/Database/DB";
 import "framework/Queue/Queue";
 import "framework/Auth/Jwt";
 
-fn assert_eq(actual, expected, label: string) {
+fn expect_eq(actual, expected, label: string) {
     let act = string(actual);
     let exp = string(expected);
     if act != exp {
@@ -77,7 +77,7 @@ fn test_multi_cookie_headers_and_wire() {
     // 1. Response.cookie() x2 produces two distinct Set-Cookie headers and preserves CORS on JSON
     let r1 = client.get("/two-cookies").assert_ok();
     let sc1 = r1.header_values("set-cookie");
-    assert_eq(sc1.len(), 2, "two-cookies emits 2 set-cookie headers");
+    expect_eq(sc1.len(), 2, "two-cookies emits 2 set-cookie headers");
     assert_true(sc1[0].starts_with("c1=v1;"), "first set-cookie is c1=v1");
     assert_true(sc1[1].starts_with("c2=v2;"), "second set-cookie is c2=v2");
     assert_true(not sc1[0].contains(", c2="), "first set-cookie is not comma-joined");
@@ -86,7 +86,7 @@ fn test_multi_cookie_headers_and_wire() {
     // 2. Response cookie + SessionStore cookie emit two distinct Set-Cookie headers
     let r2 = client.get("/cookie-and-session").assert_ok();
     let sc2 = r2.header_values("set-cookie");
-    assert_eq(sc2.len(), 2, "cookie + session emits 2 set-cookie headers");
+    expect_eq(sc2.len(), 2, "cookie + session emits 2 set-cookie headers");
     let has_theme = false;
     let has_sid = false;
     for h in sc2 {
@@ -107,15 +107,18 @@ fn test_multi_cookie_headers_and_wire() {
     let listener = lr.unwrap();
     let addr = string(tcp_local_addr(listener).unwrap());
     let wire_app = app;
-    let srv_stats = {
+    let srv_stats = mutex({
         "served": -1
-    };
+    });
     spawn fn() {
-        srv_stats["served"] = serve_listener(listener, fn(raw_req) {
+        let served = serve_listener(listener, fn(raw_req) {
             return wire_app.handle_request(raw_req);
         }, {
             "watch_signals": false, "access_log": false, "keep_alive": false
         }, 1);
+        let g = srv_stats.lock();
+        g["served"] = served;
+        srv_stats.unlock();
         return 0;
     };
 
@@ -143,7 +146,10 @@ fn test_multi_cookie_headers_and_wire() {
     }
     tcp_close(conn);
     assert_true(wait_until(fn() {
-        return srv_stats["served"] == 1;
+        let g = srv_stats.lock();
+        let served = g["served"];
+        srv_stats.unlock();
+        return served == 1;
     }, 3000), "wire server served 1 connection");
     tcp_close(listener);
 
@@ -153,7 +159,7 @@ fn test_multi_cookie_headers_and_wire() {
             sc_lines.push(line);
         }
     }
-    assert_eq(sc_lines.len(), 2, "HTTP/1.1 wire response contains 2 Set-Cookie header lines");
+    expect_eq(sc_lines.len(), 2, "HTTP/1.1 wire response contains 2 Set-Cookie header lines");
     assert_true(sc_lines[0].contains("w1=one;"), "wire line 1 has w1=one");
     assert_true(sc_lines[1].contains("w2=two;"), "wire line 2 has w2=two");
     assert_true(raw_resp.contains("wire-ok"), "wire body received");
@@ -168,13 +174,13 @@ fn test_queue_stale_reservation_reclaim() {
     Queue.push("log.message", {
         "message": "stale test"
     }, q);
-    assert_eq(Queue.size(q), 1, "initial queue size is 1");
+    expect_eq(Queue.size(q), 1, "initial queue size is 1");
 
     let first = Queue.pop(q);
     assert_true(first != null, "first pop reserves job");
-    assert_eq(int(first["attempts"]), 1, "first pop increments attempts to 1");
+    expect_eq(int(first["attempts"]), 1, "first pop increments attempts to 1");
     assert_true(Queue.pop(q) == null, "active reserved job is not immediately re-popped");
-    assert_eq(Queue.size(q), 0, "reserved job does not count in available size");
+    expect_eq(Queue.size(q), 0, "reserved job does not count in available size");
 
     // Simulate worker crash: backdate reserved_at well past retry_after (default 90s)
     let stale_ts = int(unix_time()) - 300;
@@ -182,11 +188,11 @@ fn test_queue_stale_reservation_reclaim() {
         "reserved_at": stale_ts
     });
 
-    assert_eq(Queue.size(q), 1, "stale reserved job counts as available again");
+    expect_eq(Queue.size(q), 1, "stale reserved job counts as available again");
     let reclaimed = Queue.pop(q);
     assert_true(reclaimed != null, "stale reserved job is reclaimed by pop()");
-    assert_eq(int(reclaimed["id"]), int(first["id"]), "reclaimed job has same id");
-    assert_eq(int(reclaimed["attempts"]), 2, "reclaimed job increments attempts to 2");
+    expect_eq(int(reclaimed["id"]), int(first["id"]), "reclaimed job has same id");
+    expect_eq(int(reclaimed["attempts"]), 2, "reclaimed job increments attempts to 2");
     assert_true(Queue.pop(q) == null, "reclaimed job cannot be double-popped immediately");
 
     DB.table("jobs").where("queue", "=", q).delete();
@@ -207,11 +213,11 @@ fn test_production_defaults_and_app_key() {
         env_set("APP_ENV", "");
         env_set("APP_DEBUG", "");
         Config.set("app.env", "");
-        assert_eq(resolve_app_env(), "production", "unset APP_ENV defaults to production");
+        expect_eq(resolve_app_env(), "production", "unset APP_ENV defaults to production");
         assert_true(is_production(), "is_production() true by default");
         assert_true(not resolve_app_debug(), "debug defaults to false in production");
         let prod_app = new Application();
-        assert_eq(prod_app.env, "production", "Application.env defaults to production");
+        expect_eq(prod_app.env, "production", "Application.env defaults to production");
         assert_true(not prod_app.debug, "Application.debug defaults to false");
 
         // Development env turns debug=true unless APP_DEBUG overrides
@@ -297,7 +303,7 @@ fn test_production_defaults_and_app_key() {
             }
             , "body": ""
         });
-        assert_eq(
+        expect_eq(
             probe_req.signed_cookie("prefs", ""),
             "v_prod",
             "signed_cookie verifies with SPID3R_APP_KEY in production"
@@ -329,7 +335,7 @@ fn test_production_defaults_and_app_key() {
             }
             , "body": ""
         });
-        assert_eq(
+        expect_eq(
             eph_req.signed_cookie("dev", ""),
             "ok",
             "ephemeral key round-trips signed cookies in testing"

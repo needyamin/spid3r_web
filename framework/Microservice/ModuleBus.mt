@@ -73,7 +73,7 @@ public class ModuleBus {
             }, incoming_req);
             if res.failed() {
                 let err_body = res.json(null);
-                let msg = "ModuleBus remote call '{svc}.{act}' failed (status " +string(res.status) + ")";
+                let msg = "ModuleBus remote call '{svc}.{act}' failed (status " + string(res.status) + ")";
                 if err_body != null and type_of(err_body) == "map" and err_body.has("error") {
                     msg = string(err_body["error"]);
                 } elif res.error != "" {

@@ -7,7 +7,7 @@ import "http";
 import "framework/Microservice";
 import "framework/Microservice/ServiceAuth";
 
-fn assert_eq(actual: any, expected: any, label: string) {
+fn expect_eq(actual: any, expected: any, label: string) {
     if string(actual) != string(expected) {
         throw "FAIL [{label}]: expected '{expected}', got '{actual}'";
     }
@@ -101,8 +101,8 @@ fn test_service_registry_backends() {
         "dns_template": "http://:name.internal:8000",
         "heartbeat_file": hb_path
     });
-    assert_eq(reg.resolve("auth"), "http://127.0.0.1:9001", "static registered service");
-    assert_eq(
+    expect_eq(reg.resolve("auth"), "http://127.0.0.1:9001", "static registered service");
+    expect_eq(
         reg.resolve("inventory"),
         "http://inventory.internal:8000",
         "DNS template fallback"
@@ -112,7 +112,7 @@ fn test_service_registry_backends() {
     let reg2 = service_registry({
         "heartbeat_file": hb_path
     });
-    assert_eq(reg2.resolve("auth"), "http://127.0.0.1:9001", "heartbeat file discovery");
+    expect_eq(reg2.resolve("auth"), "http://127.0.0.1:9001", "heartbeat file discovery");
     file_delete(hb_path);
     println("  [PASS] test_service_registry_backends");
 }
@@ -133,8 +133,8 @@ fn test_module_bus_monolith_to_microservice_toggle() {
     let local_res = mono_bus.call("users", "find", {
         "id": 42
     });
-    assert_eq(local_res["name"], "Ada (Local)", "local ModuleBus call returned result");
-    assert_eq(local_res["mode"], "in-process", "ran in-process");
+    expect_eq(local_res["name"], "Ada (Local)", "local ModuleBus call returned result");
+    expect_eq(local_res["mode"], "in-process", "ran in-process");
 
     // --- Mode B: Split Microservice (same caller code, remote URL configured!) ---
     let users_svc = service("users", {
@@ -166,8 +166,8 @@ fn test_module_bus_monolith_to_microservice_toggle() {
     let remote_res = mono_bus.call("users", "find", {
         "id": 42
     });
-    assert_eq(remote_res["name"], "Ada (Remote)", "remote HTTP RPC returned result");
-    assert_eq(remote_res["mode"], "http-rpc", "ran over signed HTTP RPC");
+    expect_eq(remote_res["name"], "Ada (Remote)", "remote HTTP RPC returned result");
+    expect_eq(remote_res["mode"], "http-rpc", "ran over signed HTTP RPC");
 
     let _ = srv.join();
     tcp_close(listener);
@@ -186,14 +186,14 @@ fn test_message_bus_pubsub_and_idempotency() {
     let r1 = mb.publish("order.created", {
         "id": 101
     }, "idem-key-1");
-    assert_eq(r1["delivered"], 1, "first delivery ran subscriber");
+    expect_eq(r1["delivered"], 1, "first delivery ran subscriber");
     // Re-publish with same idempotency key -> deduplicated!
     let r2 = mb.publish("order.created", {
         "id": 101
     }, "idem-key-1");
-    assert_eq(r2["delivered"], 0, "duplicate idempotency key skipped");
-    assert_eq(received.len(), 1, "subscriber invoked exactly once");
-    assert_eq(received[0], "101:orders", "payload and source delivered");
+    expect_eq(r2["delivered"], 0, "duplicate idempotency key skipped");
+    expect_eq(received.len(), 1, "subscriber invoked exactly once");
+    expect_eq(received[0], "101:orders", "payload and source delivered");
     println("  [PASS] test_message_bus_pubsub_and_idempotency");
 }
 

@@ -24,7 +24,7 @@ import "framework/Console/Commands/MigrationRegistry";
 import "framework/Console/Commands/WatchHelper";
 import "framework/Testing/TestClient";
 
-fn assert_eq(actual, expected, label: string) {
+fn expect_eq(actual, expected, label: string) {
     let a = string(actual);
     let e = string(expected);
     if a != e {
@@ -108,40 +108,40 @@ fn test_advanced_migrations_and_function_registry() {
 
         // 1. Pretend does not record migrations
         let p_cnt = runner.migrate(mlist, true, true);
-        assert_eq(p_cnt, 2, "pretend reports 2 pending migrations");
+        expect_eq(p_cnt, 2, "pretend reports 2 pending migrations");
         let applied0 = runner.get_applied();
         assert_true(not applied0.has("_p6_cls_001"), "pretend did not record _p6_cls_001");
 
         // 2. Step mode puts each migration in its own batch + stores checksum
         let r_cnt = runner.migrate(mlist, false, true);
-        assert_eq(r_cnt, 2, "step migrate ran 2 migrations");
+        expect_eq(r_cnt, 2, "step migrate ran 2 migrations");
         let applied1 = runner.get_applied();
         let csums1 = runner.get_checksums();
         assert_true(
             applied1.has("_p6_cls_001") and applied1.has("_p6_fn_002"),
             "both recorded"
         );
-        assert_eq(
+        expect_eq(
             int(applied1["_p6_fn_002"]),
             int(applied1["_p6_cls_001"]) + 1,
             "step mode assigns distinct sequential batches"
         );
-        assert_eq(csums1["_p6_fn_002"], sha256("fn_v1"), "checksum persisted");
+        expect_eq(csums1["_p6_fn_002"], sha256("fn_v1"), "checksum persisted");
 
         // Checksum drift detection tolerates re-run without throwing
         m2.checksum = sha256("fn_v2_edited");
-        assert_eq(runner.migrate(mlist, false, false), 0, "no pending on re-run");
+        expect_eq(runner.migrate(mlist, false, false), 0, "no pending on re-run");
 
         // 3. Single rollback reverts ONLY _p6_fn_002
         let rb = runner.rollback(mlist);
-        assert_eq(rb, 1, "rollback reverted last batch (1 migration)");
+        expect_eq(rb, 1, "rollback reverted last batch (1 migration)");
         let applied2 = runner.get_applied();
         assert_true(applied2.has("_p6_cls_001"), "_p6_cls_001 remains applied");
         assert_true(not applied2.has("_p6_fn_002"), "_p6_fn_002 rolled back");
 
         // 4. Reset reverts remaining test migration
         let rb2 = runner.rollback(mlist);
-        assert_eq(rb2, 1, "second rollback reverted _p6_cls_001");
+        expect_eq(rb2, 1, "second rollback reverted _p6_cls_001");
 
         // 5. Function-based migration auto-discovery + execution via sync_registry + wipe/fresh on isolated sqlite
         let fn_mig_src = "import \"framework/Database/DB\";\n\npublic fn up() {\n    DB.statement(\"CREATE TABLE IF NOT EXISTS _p6_isolated (id INTEGER PRIMARY KEY);\");\n}\n\npublic fn down() {\n    DB.statement(\"DROP TABLE IF EXISTS _p6_isolated;\");\n}\n";
@@ -149,7 +149,7 @@ fn test_advanced_migrations_and_function_registry() {
         write_file("{base}/migrations/{stem}.mt", fn_mig_src);
         let reg_path = "{base}/reg.mt";
         let added = sync_registry("{base}/migrations", reg_path, false, true);
-        assert_eq(added, 1, "sync_registry discovers function-based migration");
+        expect_eq(added, 1, "sync_registry discovers function-based migration");
         let reg_body = string(read_file(reg_path).unwrap());
         assert_true(
             reg_body.contains("up as up_0, down as down_0"),
@@ -214,7 +214,7 @@ fn test_config_validation_and_generators() {
     try {
         let ok_res = validate_all_config();
         assert_true(ok_res["ok"] == true, "validate_all_config passes defaults");
-        assert_eq(ok_res["checked"], 13, "all 13 config namespaces checked");
+        expect_eq(ok_res["checked"], 13, "all 13 config namespaces checked");
 
         Config.set("upload.max_bytes", 0);
         let bad_res = validate_all_config();
@@ -222,12 +222,12 @@ fn test_config_validation_and_generators() {
         Config.set("upload.max_bytes", orig_max);
 
         let k = new ConsoleKernel();
-        assert_eq(k.handle(["config:check"]), 0, "magic config:check exits 0");
+        expect_eq(k.handle(["config:check"]), 0, "magic config:check exits 0");
 
-        assert_eq(k.handle(["make:request", "_P6TempReq"]), 0, "make:request exits 0");
-        assert_eq(k.handle(["make:resource", "_P6TempRes"]), 0, "make:resource exits 0");
-        assert_eq(k.handle(["make:command", "_P6TempCmd"]), 0, "make:command exits 0");
-        assert_eq(k.handle(["make:seeder", "_P6TempSeed"]), 0, "make:seeder exits 0");
+        expect_eq(k.handle(["make:request", "_P6TempReq"]), 0, "make:request exits 0");
+        expect_eq(k.handle(["make:resource", "_P6TempRes"]), 0, "make:resource exits 0");
+        expect_eq(k.handle(["make:command", "_P6TempCmd"]), 0, "make:command exits 0");
+        expect_eq(k.handle(["make:seeder", "_P6TempSeed"]), 0, "make:seeder exits 0");
 
         let req_src = string(read_file("app/Requests/_P6TempReqRequest.mt").unwrap());
         assert_true(req_src.contains("validate_or_fail"), "request generator template valid");
@@ -274,14 +274,14 @@ fn test_static_range_gzip_and_owasp() {
     try {
         // Range: bytes=0-15 -> 206
         let r1 = client.with_header("range", "bytes=0-15").get("/css/_p6_range_tmp.css");
-        assert_eq(r1.status, 206, "range 0-15 returns 206 Partial Content");
-        assert_eq(r1.header("accept-ranges"), "bytes", "accept-ranges header present");
+        expect_eq(r1.status, 206, "range 0-15 returns 206 Partial Content");
+        expect_eq(r1.header("accept-ranges"), "bytes", "accept-ranges header present");
         assert_true(
             r1.header("content-range").starts_with("bytes 0-15/"),
             "content-range header matches slice"
         );
-        assert_eq(r1.stream_bytes, 16, "206 stream length is 16 bytes");
-        assert_eq(
+        expect_eq(r1.stream_bytes, 16, "206 stream length is 16 bytes");
+        expect_eq(
             sha256(r1.body_bytes),
             sha256(payload.slice(0, 16)),
             "206 slice matches exact file bytes"
@@ -289,9 +289,9 @@ fn test_static_range_gzip_and_owasp() {
 
         // Suffix range: bytes=-10 -> last 10 bytes
         let r2 = client.with_header("range", "bytes=-10").get("/css/_p6_range_tmp.css");
-        assert_eq(r2.status, 206, "suffix range returns 206");
-        assert_eq(r2.stream_bytes, 10, "suffix range length is 10 bytes");
-        assert_eq(
+        expect_eq(r2.status, 206, "suffix range returns 206");
+        expect_eq(r2.stream_bytes, 10, "suffix range length is 10 bytes");
+        expect_eq(
             sha256(r2.body_bytes),
             sha256(payload.slice(payload.len() - 10, payload.len())),
             "suffix range returns exact tail"
@@ -299,7 +299,7 @@ fn test_static_range_gzip_and_owasp() {
 
         // Unsatisfiable range -> 416
         let r3 = client.with_header("range", "bytes=999999-1000000").get("/css/_p6_range_tmp.css");
-        assert_eq(r3.status, 416, "unsatisfiable range returns 416");
+        expect_eq(r3.status, 416, "unsatisfiable range returns 416");
         assert_true(
             r3.header("content-range").starts_with("bytes */"),
             "416 includes bytes */total"
@@ -310,12 +310,12 @@ fn test_static_range_gzip_and_owasp() {
         let r4 = gz_client.with_header("accept-encoding", "gzip, deflate").get(
             "/css/_p6_range_tmp.css"
         );
-        assert_eq(r4.status, 200, "gzip response returns 200");
-        assert_eq(r4.header("content-encoding"), "gzip", "content-encoding is gzip");
-        assert_eq(r4.header("vary"), "Accept-Encoding", "vary header set");
+        expect_eq(r4.status, 200, "gzip response returns 200");
+        expect_eq(r4.header("content-encoding"), "gzip", "content-encoding is gzip");
+        expect_eq(r4.header("vary"), "Accept-Encoding", "vary header set");
         let gunzipped = gunzip(r4.body_bytes).unwrap();
-        assert_eq(len(gunzipped), payload.len(), "gunzip length matches original asset");
-        assert_eq(sha256(gunzipped), sha256(payload), "gunzip restores exact original asset");
+        expect_eq(len(gunzipped), payload.len(), "gunzip length matches original asset");
+        expect_eq(sha256(gunzipped), sha256(payload), "gunzip restores exact original asset");
 
         // OWASP traversal negative vectors
         let bad_paths = [

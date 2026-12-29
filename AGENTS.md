@@ -19,7 +19,7 @@ Every AI coding agent working in this repository **MUST READ AND OBEY** every ru
 
 ### 0.2 Verified Repository Ground Truth (Verify via Disk If Changed)
 - **Version:** `2.0.0` (`spider.toml` and `config/app.mt` MUST stay in sync; enforced by `tests/test_phase5_release.mt`)
-- **Source files:** `151` `.mt` files across `app/`, `bootstrap/`, `config/`, `database/`, `framework/`, `routes/`, `tests/`, `benchmarks/`, `examples/`, `tools/`, and root `server.mt` (plus extensionless `magic` CLI entry)
+- **Source files:** `153` `.mt` files across `app/`, `bootstrap/`, `config/`, `database/`, `framework/`, `routes/`, `tests/`, `benchmarks/`, `examples/`, `tools/`, and root `server.mt` (plus extensionless `magic` CLI entry)
 - **Layered entry barrels (`framework/*.mt`):** `5` (`Core.mt`, `Api.mt`, `Mvc.mt`, `Microservice.mt`, `Web.mt`)
 - **Framework subsystems (`framework/*/`):** `16` (`Auth`, `Cache`, `Console`, `Database`, `Events`, `Filesystem`, `Foundation`, `Http`, `Log`, `Mail`, `Microservice`, `Queue`, `Session`, `Testing`, `View`, `WebSocket`)
 - **Configuration namespaces (`config/*.mt`):** `14` (`13` core namespaces loaded by `Config.mt` + `1` opt-in `microservices.mt`)
@@ -144,6 +144,10 @@ Compat    framework/Web.mt           Full-stack & v1.x backward-compatible conve
 - **Connection Pooling (`ConnectionPool.mt`, `DatabaseManager.mt`):**
   - Never run `conn.ping()` on every checkout; respect `ping_interval_ms` (default `30_000` ms) so hot pooled connections incur zero extra round-trips.
   - Keep `DatabaseManager.select()`, `statement()`, and `run_query()` routed through `ConnectionPool` for PostgreSQL/MySQL outside active transactions, and keep SQLite WAL + `temp_store=MEMORY` + `cache_size` + `mmap_size` PRAGMAs intact.
+- **Spid3r 1.7.5 Server Drivers (`ServerConnections.mt`, `MySqlConnection.mt`):**
+  - `pg_connect`/`mysql_connect` return a bare `int` handle on success and an `err(...)` **Result** on auth/SSL failure — ALWAYS branch on `type_of(r) == "result"` before assigning `self.handle` (never call `.is_err()`/`.unwrap()` directly on the return value).
+  - Pass `{"sslmode": <env or "prefer">, "insecure_skip_verify": sslmode == "prefer"}` (plus `ca_cert` from env when set) so local/CI plaintext and self-signed servers work; env overrides: `SPID3R_PG_SSLMODE`, `SPID3R_MYSQL_SSLMODE`, `SPID3R_YSBASE_SSLMODE`, `SPID3R_*_CA_CERT`.
+  - Keep `ServerConnections.mt` / `MySqlConnection.mt` / `Schema.mt` / `ColumnDefinition.mt` each `<= 500` lines (CI guard).
 - **High-Throughput Queries & Zero-Copy ORM (`QueryBuilder.mt`, `ModelRepository.mt`):**
   - Use `insertMany(rows)` / `upsert(...)` for bulk writes instead of single-row insert loops.
   - Prefer keyset `cursor_paginate()` over offset `paginate()` for large datasets and infinite API feeds.
@@ -175,6 +179,7 @@ Compat    framework/Web.mt           Full-stack & v1.x backward-compatible conve
 - Every generator in `MakeCommand.mt` (`make:controller`, `make:model`, `make:middleware`, `make:provider`, `make:request`, `make:resource`, `make:command`, `make:seeder`, `make:test`, `make:migration`, `make:service`, `make:module`, `make:policy`) MUST emit valid, formatted `.mt` code following v2.0 conventions.
 - `MigrationRegistry.mt` MUST scan `*.mt` and slice extension with `f.len() - 3` (never `- 7`).
 - `TestRunner.mt` MUST auto-discover all `tests/test_*.mt` suites cleanly.
+- `find_spid3r_binary()` MUST return the bare `"spid3r"` command name whenever `security.basedir` is active (Spid3r 1.7.5 rejects absolute program paths outside the allowlist in `exec_capture`, which breaks `magic migrate` / `magic doctor` in hardened containers).
 
 ---
 
@@ -234,6 +239,9 @@ Any change touching routing, middleware, request/response lifecycle, `Config`, `
 - **File Headers:** Start every `.mt` file with a concise `// relative/path/File.mt` comment + one-line purpose summary, and document every `public class` / `public fn` with `///` doc comments (consumed by `spid3r magic docs`).
 - **Formatting & 500-Line CI Guard:** All edited `.mt` files MUST pass `spid3r magic fmt --check` AND stay **`<= 500` lines** after formatting (enforced by `.github/workflows/ci.yml`). Extract cohesive `*Helpers.mt` / `*Extras.mt` modules before approaching 500 lines.
 - **Clean Tests:** Every new feature or bug fix requires a deterministic, self-contained test in `tests/test_*.mt` that cleans up any tables or temp files it creates and sets `env_set("APP_ENV", "testing")` + `env_set("APP_KEY", ...)` when testing auth/JWT/signing.
+- **Spid3r 1.7.5 Test Lint Rules (`magic lint` runs with `--deny-warnings`):**
+  - `assert_eq` is a builtin in 1.7.5 — NEVER declare a local `fn assert_eq(...)` in tests; name local helpers `expect_eq`/`expect_true`.
+  - NEVER mutate a captured plain map/list inside `spawn` — wrap it with `mutex({...})` and mutate through `let g = m.lock(); ... m.unlock()` (or use `atomic_int()` / `channel()`).
 
 ---
 

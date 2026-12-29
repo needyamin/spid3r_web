@@ -16,7 +16,7 @@ import "framework/Http/Router";
 import "framework/Console/ConsoleKernel";
 import "framework/Console/TestRunner";
 
-fn assert_eq(actual: any, expected: any, label: string) {
+fn expect_eq(actual: any, expected: any, label: string) {
     let a = string(actual);
     let e = string(expected);
     if a != e {
@@ -59,7 +59,7 @@ fn test_state_dir_and_sqlite_path_resolution() {
     rm_tree(tmp_state);
 
     try {
-        assert_eq(orig_state_cfg, "storage", "default app.paths.state_dir is storage");
+        expect_eq(orig_state_cfg, "storage", "default app.paths.state_dir is storage");
         assert_true(validate_all_config()["ok"] == true, "config schema passes by default");
 
         Config.set("app.paths.state_dir", "");
@@ -70,7 +70,7 @@ fn test_state_dir_and_sqlite_path_resolution() {
         env_set("SPID3R_DB_PATH", "");
         env_set("SPID3R_STATE_DIR", "{tmp_state}/");
         let resolved = resolve_sqlite_path();
-        assert_eq(
+        expect_eq(
             resolved,
             "{tmp_state}/database/database.sqlite",
             "SPID3R_STATE_DIR isolates SQLite under state/database/database.sqlite"
@@ -78,13 +78,13 @@ fn test_state_dir_and_sqlite_path_resolution() {
 
         let conn = new SqliteConnection(resolved);
         assert_true(conn.ping(), "SqliteConnection auto-creates parent dirs and pings");
-        assert_eq(conn.driver_name(), "sqlite", "driver_name returns sqlite");
+        expect_eq(conn.driver_name(), "sqlite", "driver_name returns sqlite");
         conn.close();
         assert_true(file_exists(resolved), "SQLite DB file materialized under state_dir");
 
         let custom_db = "{tmp_state}/custom.sqlite";
         env_set("SPID3R_DB_PATH", custom_db);
-        assert_eq(
+        expect_eq(
             resolve_sqlite_path(),
             custom_db,
             "SPID3R_DB_PATH takes precedence over SPID3R_STATE_DIR"
@@ -108,7 +108,7 @@ fn test_typed_public_api_contracts() {
     }).name("p7.hello");
 
     let u = route("p7.hello");
-    assert_eq(u, "/p7-hello", "named route url() returns string");
+    expect_eq(u, "/p7-hello", "named route url() returns string");
 
     let client = test_client(app);
     let r = client.get("/p7-hello").assert_ok().assert_json_path("hello", "typed");
@@ -117,16 +117,16 @@ fn test_typed_public_api_contracts() {
     let jar = new CookieJar();
     let hdr = jar.queue("p7_ck", "ok", "/", 60, false);
     assert_true(hdr.starts_with("p7_ck=ok"), "CookieJar.queue returns formatted header");
-    assert_eq(jar.count(), 1, "CookieJar.count tracks queued cookies");
+    expect_eq(jar.count(), 1, "CookieJar.count tracks queued cookies");
 
     let resp = send_json({
         "ok": true
     }, 201);
-    assert_eq(resp.status_code, 201, "send_json sets status code");
+    expect_eq(resp.status_code, 201, "send_json sets status code");
     let text_res = send_text("plain", 200);
-    assert_eq(text_res.body, "plain", "send_text sets body");
+    expect_eq(text_res.body, "plain", "send_text sets body");
     let redir_res = redirect_to("/next", 302);
-    assert_eq(redir_res.status_code, 302, "redirect_to returns Response");
+    expect_eq(redir_res.status_code, 302, "redirect_to returns Response");
 
     let hashed = hash().make("hunter2");
     assert_true(hash().check("hunter2", hashed), "Hash.make + Hash.check work");
@@ -134,10 +134,10 @@ fn test_typed_public_api_contracts() {
         "sub": 7
     }, 120, "phase7-typed-api-test-secret-key-01");
     let claims = jwt().verify(tok, "phase7-typed-api-test-secret-key-01");
-    assert_eq(claims["sub"], 7, "Jwt.sign + Jwt.verify round-trip");
+    expect_eq(claims["sub"], 7, "Jwt.sign + Jwt.verify round-trip");
 
     cache().put("_p7_key", "cached", 60);
-    assert_eq(cache().get("_p7_key", ""), "cached", "Cache.put + Cache.get work");
+    expect_eq(cache().get("_p7_key", ""), "cached", "Cache.put + Cache.get work");
     cache().forget("_p7_key");
 
     let seen = {
@@ -148,7 +148,7 @@ fn test_typed_public_api_contracts() {
         return true;
     });
     events().dispatch("p7.evt", 42);
-    assert_eq(seen["n"], 42, "Event.listen + Event.dispatch work");
+    expect_eq(seen["n"], 42, "Event.listen + Event.dispatch work");
     events().flush();
 
     Route.clear();
@@ -178,7 +178,10 @@ fn test_strict_lint_and_bench_command() {
             t],
             null
         );
-        assert_true(r.is_ok() and int(r.unwrap()["code"]) == 0, "strict check passes on {t}");
+        assert_true(
+            r.is_ok() and int(r.unwrap()["code"]) == 0,
+            "strict check passes on {t}"
+        );
         let info = r.unwrap();
         let combined = string(info["stdout"]) + "\n" + string(info["stderr"]);
         assert_true(not combined.contains("unused variable"), "no unused variable in {t}");

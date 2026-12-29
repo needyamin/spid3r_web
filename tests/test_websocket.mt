@@ -40,11 +40,14 @@ fn test_echo_over_websocket() {
         }
     });
     let addr = server.bind("127.0.0.1:0");
-    let stats = {
+    let stats = mutex({
         "served": -1
-    };
+    });
     spawn fn() {
-        stats["served"] = server.serve(1);
+        let served = server.serve(1);
+        let g = stats.lock();
+        g["served"] = served;
+        stats.unlock();
         return 0;
     };
 
@@ -69,7 +72,10 @@ fn test_echo_over_websocket() {
         return server.client_count() == 0;
     }, 2000), "closed client pruned from the registry");
     assert(wait_until(fn() {
-        return stats["served"] == 1;
+        let g = stats.lock();
+        let served = g["served"];
+        stats.unlock();
+        return served == 1;
     }, 2000), "serve(1) returned after one connection");
     println("  [PASS] test_echo_over_websocket");
 }
@@ -106,11 +112,14 @@ fn test_stateful_protocol_within_handler() {
         }
     });
     let addr = server.bind("127.0.0.1:0");
-    let stats = {
+    let stats = mutex({
         "served": -1
-    };
+    });
     spawn fn() {
-        stats["served"] = server.serve(2);
+        let served = server.serve(2);
+        let g = stats.lock();
+        g["served"] = served;
+        stats.unlock();
         return 0;
     };
 
@@ -137,7 +146,10 @@ fn test_stateful_protocol_within_handler() {
         return server.client_count() == 0;
     }, 2000), "all clients pruned");
     assert(wait_until(fn() {
-        return stats["served"] == 2;
+        let g = stats.lock();
+        let served = g["served"];
+        stats.unlock();
+        return served == 2;
     }, 2000), "serve(2) returned");
     println("  [PASS] test_stateful_protocol_within_handler");
 }
@@ -159,11 +171,14 @@ fn test_broadcast_reaches_all_clients() {
         }
     });
     let addr = server.bind("127.0.0.1:0");
-    let stats = {
+    let stats = mutex({
         "served": -1
-    };
+    });
     spawn fn() {
-        stats["served"] = server.serve(2);
+        let served = server.serve(2);
+        let g = stats.lock();
+        g["served"] = served;
+        stats.unlock();
         return 0;
     };
 
@@ -195,17 +210,21 @@ fn test_broadcast_reaches_all_clients() {
 
 fn test_non_ws_probe_rejected() {
     let server = new WsServer();
-    let out = {
+    let o = mutex({
         "accepted": -1, "handler_hits": 0
-    };
-    let o = out;
+    });
     server.on_connection(fn(_h) {
-        o["handler_hits"] = o["handler_hits"] + 1;
+        let g = o.lock();
+        g["handler_hits"] = g["handler_hits"] + 1;
+        o.unlock();
         return null;
     });
     let addr = server.bind("127.0.0.1:0");
     spawn fn() {
-        o["accepted"] = server.serve(1);
+        let accepted = server.serve(1);
+        let g = o.lock();
+        g["accepted"] = accepted;
+        o.unlock();
         return 0;
     };
 
@@ -219,11 +238,17 @@ fn test_non_ws_probe_rejected() {
         "probe request written"
     );
     assert(wait_until(fn() {
-        return o["accepted"] == 1;
+        let g = o.lock();
+        let accepted = g["accepted"];
+        o.unlock();
+        return accepted == 1;
     }, 2000), "probe connection accepted");
 
     // The handler must never run for a failed handshake.
-    assert(o["handler_hits"] == 0, "handler not invoked for non-WebSocket probe");
+    let g_hits = o.lock();
+    let handler_hits = g_hits["handler_hits"];
+    o.unlock();
+    assert(handler_hits == 0, "handler not invoked for non-WebSocket probe");
     tcp_close(c);
     println("  [PASS] test_non_ws_probe_rejected");
 }

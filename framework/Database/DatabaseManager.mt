@@ -5,6 +5,7 @@
 import "Driver";
 import "Connection";
 import "ServerConnections";
+import "MySqlConnection";
 import "ConnectionPool";
 import "QueryBuilder";
 import "TransactionHelpers";

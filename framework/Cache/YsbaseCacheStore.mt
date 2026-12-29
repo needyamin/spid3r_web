@@ -113,9 +113,13 @@ public class YsbaseCacheStore {
         let host = env("SPID3R_YSBASE_RESP_HOST").unwrap_or(
             env("SPID3R_YSBASE_HOST").unwrap_or("127.0.0.1")
         ).trim();
-        if host == "" { host = "127.0.0.1"; }
+        if host == "" {
+            host = "127.0.0.1";
+        }
         let port = env("SPID3R_YSBASE_RESP_PORT").unwrap_or("6379").trim();
-        if port == "" { port = "6379"; }
+        if port == "" {
+            port = "6379";
+        }
         self.addr = host + ":" + port;
         self.password = env("SPID3R_YSBASE_RESP_PASSWORD").unwrap_or("");
         self.prefix = env("SPID3R_CACHE_PREFIX").unwrap_or("spid3r:");
@@ -175,7 +179,10 @@ public class YsbaseCacheStore {
 
     private fn close_locked(self) {
         if self.sock >= 0 {
-            try { let _c = tcp_close(self.sock); } catch (_e) {}
+            try {
+                let _c = tcp_close(self.sock);
+            } catch (_e) {
+            }
             self.sock = -1;
         }
     }
@@ -223,7 +230,10 @@ public class YsbaseCacheStore {
 
     public fn put(self, key: string, value: any, seconds: any) -> bool {
         let encoded = json_write(value);
-        let ttl = if seconds == null { 0 } else { int(seconds) };
+        let ttl = if seconds == null {
+            0 } else {
+            int(seconds)
+        };
         if ttl < 0 {
             return self.forget(key);
         }
@@ -237,7 +247,10 @@ public class YsbaseCacheStore {
 
     public fn add(self, key: string, value: any, seconds: any) -> bool {
         let encoded = json_write(value);
-        let ttl = if seconds == null { 0 } else { int(seconds) };
+        let ttl = if seconds == null {
+            0 } else {
+            int(seconds)
+        };
         let r = null;
         if ttl > 0 {
             r = self.cmd(["SET", self.k(key), encoded, "NX", "EX", string(ttl)]);
@@ -272,7 +285,9 @@ public class YsbaseCacheStore {
 
     public fn seconds_left(self, key: string) -> int {
         let t = int(self.cmd(["TTL", self.k(key)]));
-        if t < 1 { return 0; }
+        if t < 1 {
+            return 0;
+        }
         return t;
     }
 

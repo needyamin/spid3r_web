@@ -6,7 +6,7 @@ import "http";
 import "framework/Api";
 import "framework/Http/ApiVersioning";
 
-fn assert_eq(actual: any, expected: any, label: string) {
+fn expect_eq(actual: any, expected: any, label: string) {
     if string(actual) != string(expected) {
         throw "FAIL [{label}]: expected '{expected}', got '{actual}'";
     }
@@ -198,15 +198,15 @@ fn test_live_http_client_against_loopback_server() {
     });
     assert(r1.ok(), "HttpClient GET returned 2xx");
     let j1 = r1.json();
-    assert_eq(j1["hello"], "spid3r", "HttpClient path param echoed");
-    assert_eq(j1["q"], "mt", "HttpClient query param encoded");
-    assert_eq(j1["auth"], "Bearer tok_xyz", "HttpClient bearer header sent");
+    expect_eq(j1["hello"], "spid3r", "HttpClient path param echoed");
+    expect_eq(j1["q"], "mt", "HttpClient query param encoded");
+    expect_eq(j1["auth"], "Bearer tok_xyz", "HttpClient bearer header sent");
 
     let r2 = cli.post("/api/v1/sum", {
         "a": 17, "b": 25
     });
-    assert_eq(r2.status, 201, "HttpClient POST returned 201");
-    assert_eq(r2.json()["sum"], 42, "HttpClient JSON POST parsed");
+    expect_eq(r2.status, 201, "HttpClient POST returned 201");
+    expect_eq(r2.json()["sum"], 42, "HttpClient JSON POST parsed");
 
     let _ = server_task.join();
     tcp_close(listener);

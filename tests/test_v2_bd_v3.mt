@@ -4,7 +4,7 @@
 
 import "framework/View/BD";
 
-fn assert_eq(actual: any, expected: any, label: string) {
+fn expect_eq(actual: any, expected: any, label: string) {
     if string(actual) != string(expected) {
         throw "FAIL [{label}]: expected '{expected}', got '{actual}'";
     }
